@@ -605,13 +605,16 @@ struct RequestBody: Encodable {
     /// Nghỉ giữa ca, Làm chủ nhật and Làm ca đêm only; nil (left out of the
     /// JSON) for every other kind.
     let breakMinutes: Int?
+    /// Chosen from `ApproverChoices`; nil (left out) for the usual approver.
+    let approverEmployeeId: String?
 
     /// The body `EmployeeRequestStore.submit` sends (also written by the
     /// DEBUG form preview as what would be sent).
     static func make(
         kind: EmployeeRequestKind, from: Date, to: Date, reason: String,
         destination: String?, transport: String?, distanceKm: Double?, expense: Double?,
-        lunchMeal: Bool?, dinnerMeal: Bool?, employeeIds: [String]?, breakMinutes: Int?
+        lunchMeal: Bool?, dinnerMeal: Bool?, employeeIds: [String]?, breakMinutes: Int?,
+        approverEmployeeId: String? = nil
     ) -> RequestBody {
         RequestBody(
             kind: kind.rawValue,
@@ -625,7 +628,8 @@ struct RequestBody: Encodable {
             businessLunchMeal: lunchMeal,
             businessDinnerMeal: dinnerMeal,
             employeeIds: employeeIds,
-            breakMinutes: RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes)
+            breakMinutes: RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes),
+            approverEmployeeId: approverEmployeeId
         )
     }
 }
@@ -642,6 +646,43 @@ struct ManagedRequestEmployee: Codable, Identifiable, Equatable, RequestRecipien
     var teamLevel: Int? = nil
     var teamOrder: Int? = nil
 }
+/// Someone who may approve a new request; the usual approver has `isDefault`.
+struct RequestApprover: Decodable, Identifiable, Equatable {
+    let id: String
+    let fullName: String
+    let jobTitle: String?
+    let isDefault: Bool
+
+    /// "Phó phòng kỹ thuật · Mặc định"; nil when there is nothing to add.
+    var detail: String? {
+        var parts: [String] = []
+        if let jobTitle, !jobTitle.isEmpty { parts.append(jobTitle) }
+        if isDefault { parts.append("Mặc định") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+/// "Người duyệt đơn" (servers from 2026-12-30): whom a new request may go to.
+struct ApproverChoices: Decodable, Equatable {
+    var items: [RequestApprover] = []
+    /// For a request with other people on it.
+    var groupItems: [RequestApprover] = []
+    var groupNeedsApproval = false
+
+    /// The approvers to offer, empty when there is no choice: one approver
+    /// only, or a request for others that its creator approves at once.
+    func offered(employees: [ManagedRequestEmployee], selected: Set<String>) -> [RequestApprover] {
+        let forOthers = employees.contains { !$0.isSelf && selected.contains($0.id) }
+        let list: [RequestApprover]
+        if !forOthers {
+            list = items
+        } else if groupNeedsApproval || employees.contains(where: { $0.isSelf && selected.contains($0.id) }) {
+            list = groupItems
+        } else {
+            list = []
+        }
+        return list.count > 1 ? list : []
+    }
+}
 private struct BatchCreatedRequests: Codable { let requests: [EmployeeRequest] }
 struct RequestDecisionBody: Encodable { let status: String; let note: String? }
 
@@ -652,6 +693,7 @@ struct RequestDecisionBody: Encodable { let status: String; let note: String? }
 final class ManagedDirectoryState: ObservableObject {
     @Published fileprivate(set) var employees: [ManagedRequestEmployee] = []
     @Published fileprivate(set) var loaded = false
+    @Published fileprivate(set) var approverChoices = ApproverChoices()
 }
 
 @MainActor
@@ -792,6 +834,7 @@ final class EmployeeRequestStore: ObservableObject {
         managedEmployees = []
         managedEmployeesLoaded = false
         managedEmployeesError = nil
+        directory.approverChoices = ApproverChoices()
         managedDirectoryCacheOwner = nil
         rebuildIndex()
         message = nil
@@ -827,6 +870,7 @@ final class EmployeeRequestStore: ObservableObject {
         managedEmployees = []
         managedEmployeesLoaded = false
         managedEmployeesError = nil
+        directory.approverChoices = ApproverChoices()
         guard let data = AccountDocumentStore.shared.data(forKey: managedDirectoryCachePrefix + employeeCode),
               let cached = try? JSONDecoder().decode(CachedManagedDirectory.self, from: data) else { return }
         managedEmployees = cached.employees
@@ -873,6 +917,18 @@ final class EmployeeRequestStore: ObservableObject {
                 data, forKey: managedDirectoryCachePrefix + profile.employeeCode
             )
         }
+    }
+
+    /// Whom a new request may go to; loaded each time the form opens, since
+    /// the admin may change the list. On failure (or an older server) the
+    /// form offers no choice and the request goes to the usual approver.
+    func loadApproverChoices(_ token: String?) async {
+        guard let token else { return }
+        let requestedFor = managedDirectoryCacheOwner
+        guard let choices: ApproverChoices = try? await APIClient.shared.request("me/requests/approvers", token: token),
+              managedDirectoryCacheOwner == requestedFor,
+              directory.approverChoices != choices else { return }
+        directory.approverChoices = choices
     }
 
     /// Load only on first use, an Admin-scoped realtime change, or stream
@@ -994,7 +1050,7 @@ final class EmployeeRequestStore: ObservableObject {
     }
 
     /// Nil on success, otherwise the message to show in the form (which stays open).
-    func submit(token: String?, kind: EmployeeRequestKind, from: Date, to: Date, reason: String, destination: String? = nil, transport: String? = nil, distanceKm: Double? = nil, expense: Double? = nil, lunchMeal: Bool? = nil, dinnerMeal: Bool? = nil, employeeIds: [String]? = nil, breakMinutes: Int? = nil) async -> String? {
+    func submit(token: String?, kind: EmployeeRequestKind, from: Date, to: Date, reason: String, destination: String? = nil, transport: String? = nil, distanceKm: Double? = nil, expense: Double? = nil, lunchMeal: Bool? = nil, dinnerMeal: Bool? = nil, employeeIds: [String]? = nil, breakMinutes: Int? = nil, approverEmployeeId: String? = nil) async -> String? {
         guard let token else { return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }
         do {
             loadTask?.cancel()
@@ -1006,7 +1062,8 @@ final class EmployeeRequestStore: ObservableObject {
                 kind: kind, from: from, to: to, reason: reason,
                 destination: destination, transport: transport, distanceKm: distanceKm,
                 expense: expense, lunchMeal: lunchMeal, dinnerMeal: dinnerMeal,
-                employeeIds: employeeIds, breakMinutes: breakMinutes
+                employeeIds: employeeIds, breakMinutes: breakMinutes,
+                approverEmployeeId: approverEmployeeId
             )
             let created: [EmployeeRequest]
             if employeeIds != nil {
@@ -1331,13 +1388,14 @@ struct RequestsView: View {
         lunchMeal: Bool?,
         dinnerMeal: Bool?,
         employeeIds: [String]?,
-        breakMinutes: Int?
+        breakMinutes: Int?,
+        approverEmployeeId: String?
     ) async -> String? {
         await store.submit(
             token: session.token, kind: kind, from: from, to: to, reason: reason,
             destination: destination, transport: transport, distanceKm: distance,
             expense: expense, lunchMeal: lunchMeal, dinnerMeal: dinnerMeal, employeeIds: employeeIds,
-            breakMinutes: breakMinutes
+            breakMinutes: breakMinutes, approverEmployeeId: approverEmployeeId
         )
     }
 }
@@ -1675,8 +1733,9 @@ private struct MealToggleButtonStyle: ButtonStyle {
 struct PlatformRequestComposer: View {
     /// Kind, start, end, reason, the Công tác fields (destination,
     /// transport, km, expense, lunch, dinner), the people (nil: the user)
-    /// and Nghỉ giữa ca (Làm chủ nhật and Làm ca đêm, else nil).
-    typealias Submit = (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?) async -> String?
+    /// Nghỉ giữa ca (Làm chủ nhật and Làm ca đêm, else nil) and the chosen
+    /// approver (nil: the usual one).
+    typealias Submit = (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
 
     let template: EmployeeRequest?
     let submit: Submit
@@ -2467,7 +2526,7 @@ private struct LegacyRequestComposerUIKitView: UIViewControllerRepresentable {
     let workStartTime: String?
     let workEndTime: String?
     let template: EmployeeRequest?
-    let submit: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?) async -> String?
+    let submit: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
 
     func makeUIViewController(context: Context) -> UINavigationController {
         UINavigationController(rootViewController: LegacyRequestComposerController(
@@ -2491,7 +2550,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
     private let workStartTime: String?
     private let workEndTime: String?
     private let template: EmployeeRequest?
-    private let submitRequest: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?) async -> String?
+    private let submitRequest: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
     private let scrollView = LegacyFormScrollView()
     private let stack = UIStackView()
     /// Bắt đầu / Kết thúc (Giờ vào / Giờ ra without attendance data), the
@@ -2560,6 +2619,18 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         return label
     }()
     private var recipientsLoaded = false
+    /// "Người duyệt đơn", hidden while there is no choice.
+    private let approverButton = UIButton(type: .custom)
+    private let approverValueLabel = UILabel()
+    private weak var approverCardView: UIView?
+    private var chosenApproverID: String?
+    private var offeredApprovers: [RequestApprover] {
+        store.directory.approverChoices.offered(employees: store.managedEmployees, selected: selectedRecipientIDs)
+    }
+    private var chosenApprover: RequestApprover? {
+        let offered = offeredApprovers
+        return offered.first { $0.id == chosenApproverID } ?? offered.first
+    }
     /// Only the first direct-report choice replaces the default manager.
     /// Kept by the composer (rather than the pushed picker) so returning to
     /// the picker cannot make a later choice silently remove “Tôi”.
@@ -2574,7 +2645,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
 
     init(
         token: String?, session: SessionStore, store: EmployeeRequestStore, workStartTime: String?, workEndTime: String?, template: EmployeeRequest?,
-        submit: @escaping (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?) async -> String?
+        submit: @escaping (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
     ) {
         self.token = token
         self.session = session
@@ -2643,6 +2714,12 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         selectedRecipientIDs = Set(store.managedEmployees.filter(\.isSelf).map(\.id))
         updateRecipientsTitle()
         renderValidation()
+        Task { [weak self] in
+            guard let self else { return }
+            await store.loadApproverChoices(token)
+            guard !Task.isCancelled else { return }
+            renderApprover()
+        }
         Task { [weak self] in
             guard let self else { return }
             await store.loadManagedEmployees(token, employeeCode: session.profile?.employeeCode)
@@ -2760,6 +2837,14 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         breakValueLabel.font = LegacyRequestStyle.digits(.headline, .bold)
         breakValueLabel.adjustsFontForContentSizeCategory = true
         breakValueLabel.textColor = .label
+
+        approverButton.accessibilityLabel = "Người duyệt đơn"
+        approverButton.showsMenuAsPrimaryAction = true
+        approverValueLabel.font = LegacyRequestStyle.font(.body, .semibold)
+        approverValueLabel.adjustsFontForContentSizeCategory = true
+        approverValueLabel.textColor = .label
+        approverValueLabel.lineBreakMode = .byTruncatingTail
+        approverValueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         recipientsButton.accessibilityLabel = "Tạo đơn cho"
         recipientsButton.addTarget(self, action: #selector(showRecipients), for: .touchUpInside)
@@ -2986,6 +3071,9 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
             stack.addArrangedSubview(businessSection())
         }
         stack.addArrangedSubview(section("Nội dung đơn", icon: "text.alignleft", [reasonHolder]))
+        let approver = approverSection()
+        stack.addArrangedSubview(approver)
+        approverCardView = approver
         updateDateRowAxes()
         renderDuration()
         renderBreak()
@@ -3062,6 +3150,34 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         column.axis = .vertical
         column.spacing = 8
         return column
+    }
+
+    private func approverSection() -> UIView {
+        let chevron = LegacyRequestStyle.symbol("chevron.up.chevron.down", .caption1, weight: .bold, color: LegacyRequestStyle.muted)
+        let content = UIStackView(arrangedSubviews: [approverValueLabel, LegacyRequestStyle.spacer(), chevron])
+        content.alignment = .center
+        content.spacing = 10
+        let row = LegacyRequestStyle.makeTappableCard(
+            content, control: approverButton,
+            insets: NSDirectionalEdgeInsets(top: 13, leading: 14, bottom: 13, trailing: 14), radius: 14
+        )
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        return section("Người duyệt đơn", icon: "person.crop.circle.badge.checkmark", [row])
+    }
+
+    private func renderApprover() {
+        let chosen = chosenApprover
+        approverCardView?.isHidden = chosen == nil
+        approverValueLabel.text = chosen?.fullName
+        approverButton.accessibilityValue = chosen?.fullName
+        approverButton.menu = UIMenu(children: offeredApprovers.map { person in
+            let action = UIAction(title: person.fullName, state: person.id == chosen?.id ? .on : .off) { [weak self] _ in
+                self?.chosenApproverID = person.id
+                self?.renderApprover()
+            }
+            action.subtitle = person.detail
+            return action
+        })
     }
 
     /// The kinds the form offers: pairs that belong together, as on iOS 18+
@@ -3425,6 +3541,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         recipientsCardView?.isHidden = !RequestFormRules.offersOtherRecipients(
             employees: store.managedEmployees, loaded: recipientsLoaded
         )
+        renderApprover()
     }
 
     @objc private func showRecipients() {
@@ -3526,13 +3643,14 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
             distanceText: distanceField.text ?? "", lunchMeal: lunchMeal, dinnerMeal: dinnerMeal
         )
         let recipients = recipientsLoaded ? Array(selectedRecipientIDs) : nil
+        let approver = chosenApprover.flatMap { $0.isDefault ? nil : $0.id }
         // Nghỉ giữa ca only for Làm chủ nhật and Làm ca đêm (nil leaves it out).
         let sentBreak = RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes)
         isSending = true
         renderValidation()
         Task { [weak self] in
             guard let self else { return }
-            let error = await submitRequest(kind, dates.start, dates.end, submittedReason, business.destination, business.transport, business.distanceKm, nil, business.lunchMeal, business.dinnerMeal, recipients, sentBreak)
+            let error = await submitRequest(kind, dates.start, dates.end, submittedReason, business.destination, business.transport, business.distanceKm, nil, business.lunchMeal, business.dinnerMeal, recipients, sentBreak, approver)
             guard !Task.isCancelled else { return }
             isSending = false
             renderValidation()
@@ -4167,7 +4285,7 @@ struct RequestComposer: View {
         case expense
     }
     /// Returns nil on success, otherwise the reason the server rejected it.
-    let submit: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?) async -> String?
+    let submit: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
     @State private var isSubmitting = false
     @State private var submitError: String?
     /// Typed content when the form opened; once it changes, a swipe down no
@@ -4186,12 +4304,13 @@ struct RequestComposer: View {
     @State private var selectedRecipientIDs = Set<String>()
     @State private var recipientsInitialized = false
     @State private var showingRecipientPicker = false
+    @State private var chosenApproverID: String?
     /// "Chọn loại đơn" (the sheet of every kind) is open.
     @State private var showingKindPicker = false
 
     init(
         template: EmployeeRequest? = nil,
-        submit: @escaping (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?) async -> String?
+        submit: @escaping (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
     ) {
         self.template = template
         self.submit = submit
@@ -4252,6 +4371,14 @@ struct RequestComposer: View {
             employees: directory.employees, selected: selectedRecipientIDs,
             loaded: directory.loaded, initialized: recipientsInitialized
         )
+    }
+
+    private var offeredApprovers: [RequestApprover] {
+        directory.approverChoices.offered(employees: directory.employees, selected: selectedRecipientIDs)
+    }
+    private var chosenApprover: RequestApprover? {
+        let offered = offeredApprovers
+        return offered.first { $0.id == chosenApproverID } ?? offered.first
     }
 
     private func initializeRecipientsIfNeeded() {
@@ -4773,6 +4900,12 @@ struct RequestComposer: View {
 
                     }
                     .id("request-reason")
+                    if let chosenApprover {
+                        VStack(alignment: .leading, spacing: 12) {
+                            composerLabel("Người duyệt đơn", icon: "person.crop.circle.badge.checkmark")
+                            RequestApproverMenu(approvers: offeredApprovers, chosen: chosenApprover) { chosenApproverID = $0 }
+                        }
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
@@ -4808,6 +4941,7 @@ struct RequestComposer: View {
                 requestStore.restoreManagedDirectoryCache(employeeCode: session.profile?.employeeCode)
                 initializeRecipientsIfNeeded()
             }
+            .task { await requestStore.loadApproverChoices(session.token) }
             .task {
                 await requestStore.loadManagedEmployees(session.token, employeeCode: session.profile?.employeeCode)
                 initializeRecipientsIfNeeded()
@@ -4908,6 +5042,7 @@ struct RequestComposer: View {
                         submitError = nil
                         Task {
                             let employeeIDs = directory.loaded ? Array(selectedRecipientIDs) : nil
+                            let approver = chosenApprover.flatMap { $0.isDefault ? nil : $0.id }
                             // Business fields only for Công tác (they were sent with every kind).
                             let business = RequestFormRules.businessFields(
                                 kind: kind.form, destination: destination, transport: transport,
@@ -4915,7 +5050,7 @@ struct RequestComposer: View {
                             )
                             // Nghỉ giữa ca only for Làm chủ nhật and Làm ca đêm (nil leaves it out).
                             let sentBreak = RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes)
-                            let error = await submit(kind, dates.from, dates.to, submissionReason, business.destination, business.transport, business.distanceKm, nil, business.lunchMeal, business.dinnerMeal, employeeIDs, sentBreak)
+                            let error = await submit(kind, dates.from, dates.to, submissionReason, business.destination, business.transport, business.distanceKm, nil, business.lunchMeal, business.dinnerMeal, employeeIDs, sentBreak, approver)
                             isSubmitting = false
                             if let error {
                                 submitError = error
@@ -5231,7 +5366,7 @@ enum RequestFormPreview {
         let extra = parts.count > 1 ? parts[1] : ""
         kind = chosen
         attendance = madeUpAttendance()
-        let composer = PlatformRequestComposer(template: nil) { _, _, _, _, _, _, _, _, _, _, _, _ in
+        let composer = PlatformRequestComposer(template: nil) { _, _, _, _, _, _, _, _, _, _, _, _, _ in
             "Bản xem trước: đơn không được gửi."
         }
         let host = UIHostingController(rootView: composer.sessionEnvironment(session))
@@ -5385,3 +5520,52 @@ enum RequestFormPreview {
     }
 }
 #endif
+
+/// "Người duyệt đơn" of the SwiftUI form: the chosen approver; a tap lists
+/// the team's others.
+private struct RequestApproverMenu: View {
+    let approvers: [RequestApprover]
+    let chosen: RequestApprover
+    let choose: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(approvers) { person in
+                Button { choose(person.id) } label: {
+                    if person.id == chosen.id {
+                        Label(person.fullName, systemImage: "checkmark")
+                    } else {
+                        Text(person.fullName)
+                    }
+                    if let detail = person.detail { Text(detail) }
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chosen.fullName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if let detail = chosen.detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.muted)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(AppTheme.muted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(AppTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Người duyệt đơn")
+        .accessibilityValue(chosen.fullName)
+    }
+}

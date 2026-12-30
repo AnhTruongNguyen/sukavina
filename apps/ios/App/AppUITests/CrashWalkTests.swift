@@ -239,6 +239,15 @@ final class CrashWalkTests: XCTestCase {
                 close()
             }
             app.swipeUp(); check("Tạo đơn mới: scroll")
+            // Only for a team with "Người duyệt thêm": the menu opens and the
+            // approver already chosen is picked again; nothing is sent.
+            if tapIfPresent("Người duyệt đơn") {
+                check("Người duyệt đơn: menu")
+                if !tapSafely(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mặc định")).firstMatch) {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+                }
+                pause(1); check("Người duyệt đơn: menu closed")
+            }
             close()
             check("Tạo đơn mới: closed")
         }
