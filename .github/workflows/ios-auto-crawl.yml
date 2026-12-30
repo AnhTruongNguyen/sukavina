@@ -10,7 +10,7 @@ name: Tự dò màn hình iOS 16, 17, 18, 26, 27 (mọi app)
 # Other repositories call it (see tools/ios-auto-crawl/README.md):
 #   jobs:
 #     crawl:
-#       uses: nguyenanhtruongvn/sukavinagroup-ios/.github/workflows/ios-auto-crawl.yml@main
+#       uses: AnhTruongNguyen/sukavina/.github/workflows/ios-auto-crawl.yml@main
 #       with: { project: MyApp/MyApp.xcodeproj, scheme: MyApp }
 #       secrets: { login_user: ..., login_password: ... }
 # Run here by hand it crawls the Sukavina app.
@@ -66,7 +66,7 @@ on:
         type: boolean
         default: false
       tool_ref:
-        description: 'Branch or tag of the crawler in nguyenanhtruongvn/sukavinagroup-ios'
+        description: 'Branch or tag of the crawler in AnhTruongNguyen/sukavina'
         type: string
         default: main
       runner_xcode27:
@@ -105,7 +105,7 @@ env:
   SCHEME: ${{ inputs.scheme || 'App' }}
   CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
   FORBIDDEN: ${{ inputs.project && inputs.forbidden || 'Món nước|Món chay|Món thường|Tăng ca|Quét mã nhận món|Bỏ lịch|Tắt mic tất cả|Mời ra|Giao quyền đồng chủ trì|Thu hồi quyền đồng chủ trì|Yêu cầu xóa tài khoản|Ngồi cùng phòng|Chia sẻ màn hình' }}
-  TOOL_REPO: nguyenanhtruongvn/sukavinagroup-ios
+  TOOL_REPO: AnhTruongNguyen/sukavina
   TOOL_REF: ${{ inputs.tool_ref || github.sha }}
 
 jobs:

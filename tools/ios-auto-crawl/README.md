@@ -40,7 +40,7 @@ name: Tự dò màn hình iOS
 on: workflow_dispatch
 jobs:
   crawl:
-    uses: nguyenanhtruongvn/sukavinagroup-ios/.github/workflows/ios-auto-crawl.yml@main
+    uses: AnhTruongNguyen/sukavina/.github/workflows/ios-auto-crawl.yml@main
     with:
       project: MyApp/MyApp.xcodeproj      # hoặc MyApp.xcworkspace (CocoaPods)
       scheme: MyApp
