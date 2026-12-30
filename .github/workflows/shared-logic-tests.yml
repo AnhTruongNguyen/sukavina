@@ -5,6 +5,7 @@ name: Shared logic tests
 # checked before it is merged into main) and every pull request that touches
 # the iOS sources. Uses a GitHub-hosted macOS runner only: never run
 # PR code on the self-hosted runner.
+# Runs on every push that changes the app, on any branch, and by hand.
 on:
   push:
     branches:

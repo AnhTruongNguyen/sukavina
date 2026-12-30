@@ -7,6 +7,7 @@ name: iOS build check
 # must not be strongly linked) fail before a release build.
 # Uses a GitHub-hosted macOS runner and no secrets: never run PR code on the
 # self-hosted runner. Nothing is uploaded.
+# Runs on every push that changes the app, on any branch, and by hand.
 on:
   push:
     branches:

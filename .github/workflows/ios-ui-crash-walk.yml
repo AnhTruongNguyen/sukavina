@@ -146,8 +146,8 @@ jobs:
       - name: Get the crawler (and its scope script)
         uses: actions/checkout@v6
         with:
-          repository: nguyenanhtruongvn/sukavinagroup-ios
-          ref: ${{ github.repository == 'nguyenanhtruongvn/sukavinagroup-ios' && github.sha || 'main' }}
+          repository: AnhTruongNguyen/sukavina
+          ref: ${{ github.repository == 'AnhTruongNguyen/sukavina' && github.sha || 'main' }}
           sparse-checkout: tools/ios-auto-crawl
           path: .autocrawl
 
@@ -840,9 +840,9 @@ jobs:
         if: ${{ always() && steps.crawlapp.outcome == 'success' }}
         uses: actions/checkout@v6
         with:
-          repository: nguyenanhtruongvn/sukavinagroup-ios
+          repository: AnhTruongNguyen/sukavina
           # This repository: the commit under test; any other app: the released crawler.
-          ref: ${{ github.repository == 'nguyenanhtruongvn/sukavinagroup-ios' && github.sha || 'main' }}
+          ref: ${{ github.repository == 'AnhTruongNguyen/sukavina' && github.sha || 'main' }}
           sparse-checkout: tools/ios-auto-crawl
           path: .autocrawl
 

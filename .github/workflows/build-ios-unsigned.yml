@@ -40,8 +40,8 @@ jobs:
       IOS_OVERRIDE_SCHEME: ${{ vars.IOS_SCHEME }}
       IOS_OVERRIDE_BUNDLE_ID: ${{ vars.IOS_APP_BUNDLE_ID }}
       IOS_OVERRIDE_IPA_NAME: ${{ vars.IOS_IPA_NAME }}
-      # SideStore source repo: vars.SIDESTORE_REPO, else the Sukavina one for this repo, else <this repo>-sidestore.
-      SIDESTORE_REPO: ${{ vars.SIDESTORE_REPO || (github.repository == 'nguyenanhtruongvn/sukavinagroup-ios' && 'nguyenanhtruongvn/sukavina-sidestore') || format('{0}-sidestore', github.repository) }}
+      # SideStore source repo: vars.SIDESTORE_REPO, else else <this repo>-sidestore.
+      SIDESTORE_REPO: ${{ vars.SIDESTORE_REPO || format('{0}-sidestore', github.repository) }}
 
     steps:
       # ============================================================
@@ -786,7 +786,7 @@ jobs:
                   ),
                   "iconURL": (
                       "https://raw.githubusercontent.com/"
-                      "nguyenanhtruongvn/"
+                      "AnhTruongNguyen/"
                       "sukavina-sidestore/"
                       "main/icon.png"
                   ),
