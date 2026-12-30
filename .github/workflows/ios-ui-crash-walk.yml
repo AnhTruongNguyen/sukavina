@@ -1,0 +1,954 @@
+name: Test ios 16, 17, 18, 26, 27
+run-name: ${{ github.event.client_payload.retry_of && format('Tự chạy lại lượt {0} (GitHub hết máy Mac)', github.event.client_payload.retry_of) || format('{0} · {1}', github.workflow, inputs.scope == 'Toàn bộ' && 'toàn bộ' || 'phần thay đổi') }}
+
+# Signs in with the test account (repository secrets
+# SUKAVINA_TEST_EMPLOYEE_CODE and SUKAVINA_TEST_PASSWORD), then opens every
+# screen, sheet, form and picker of the app on iOS 27, 26, 18 and 17
+# simulators and fails if the app stops running. Read-only: it never taps a
+# control that sends or changes data (see AppUITests/CrashWalkTests.swift).
+#
+# The app under test is always the Xcode 27 build (the binary people get).
+# iOS 16 gets a launch check only (job launch-ios16: install, launch, still
+# running after 20 s, no crash report): on GitHub's runners no available
+# Xcode can run UI tests on an iOS 16 simulator (the test runner starts but
+# never begins). Xcode 27's UI testing cannot read iOS 17/18
+# simulators, so there the test
+# runner comes from an older Xcode and drives that same Xcode 27 app.
+#
+# Then, on the same simulator, the app-independent crawler
+# (tools/ios-auto-crawl) explores the app on its own: every tab, the buttons
+# and first rows of each screen, a few pages down and a few screens deep,
+# with no script, so new screens are covered without new test code. It fails
+# on a crash or a hang and never taps a control that sends, saves, buys,
+# deletes or signs out. It crawls twice, in light and then dark mode, and on
+# iOS 18 with the largest text size too. On every new screen it also checks
+# the display: text cut off at the screen edge, text drawn over other text,
+# and text that can hardly be read against its background (reported as
+# warnings in the run summary; crashes and hangs fail the job).
+#
+# Every simulator is the smallest iPhone the iOS version still supports
+# (iPhone 8 / SE size, 375x667 points), so small-screen layout problems show.
+#
+# Any iOS app: copy this file into its repository, nothing else to write.
+# - The app (project, scheme, bundle ID, extensions) is detected from the
+#   Xcode project once per run (job "Xcode 27 simulator app") and handed to
+#   the other jobs.
+# - The crawl reads the source (tools/ios-auto-crawl/source_map.py): the tabs,
+#   which tabs each change can show, and the screens opened only by a launch
+#   argument (debug previews), which it crawls too.
+# - Asked once, on the first run: the "Nút cấm bấm" box (labels that change
+#   data without looking like it; "-" for none). It is saved to
+#   .github/ios-autotest.json and never asked again (tools/ios-auto-crawl/
+#   settings.py). The test account lives in the secrets TEST_LOGIN_USER /
+#   TEST_LOGIN_PASSWORD (or the SUKAVINA_ ones here); none is needed when the
+#   app has no sign-in, and the crawl asks for them only if it meets a
+#   sign-in form without them.
+# - The scripted walk runs only if the project has a CrashWalkTests UI test;
+#   the crawl always runs and covers what a walk would: every tab, the
+#   preview screens, picker wheels, search fields, rotation, background,
+#   sign-outs.
+#
+# This repository is public: screenshots and result bundles (they show the
+# test account's data) are not uploaded; the log names each step only.
+#
+# Only what changed (default, "Chỉ phần thay đổi"): the plan job finds the
+# last run that passed on every iOS version and what changed since
+# (tools/ios-auto-crawl/scope.py). From the source it works out which tabs
+# and preview screens show the changed declarations; the crawl explores only
+# those and the walk runs only the tests that cover them, on every iOS
+# version as before. Code used outside the tabs (launch, sign-in, session,
+# shared models), code no tab reaches, project settings, strings and the
+# test tools mean a full run; a widget change means build and launch only;
+# no iOS change at all means no Mac job. No per-app map to keep up to date.
+# Every earlier change was tested by the run that passed, so nothing between
+# them is skipped. "Toàn bộ" tests everything, e.g. before a TestFlight build.
+#
+# GitHub sometimes has no free Mac for a while ("The job was not acquired by
+# Runner of type hosted even after multiple attempts", 2026-12-14 runs #60
+# and #61). Then "Retry jobs GitHub found no Mac for" (retry-no-runner.yml)
+# re-runs only those jobs, up to 3 times. Only the ticked versions ask for a
+# Mac (job plan): an unticked one used to take a Mac just to skip its steps.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Phạm vi kiểm tra'
+        type: choice
+        options:
+          - 'Chỉ phần thay đổi'
+          - 'Toàn bộ'
+        default: 'Chỉ phần thay đổi'
+      forbidden:
+        description: 'Nút cấm bấm: chỉ cần điền lần đầu (nút làm đổi dữ liệu mà tên không nói rõ, ngăn cách bằng |; - nếu không có). Để trống = dùng câu trả lời đã lưu.'
+        required: false
+        type: string
+        default: ''
+      # Tick the iOS versions to test (GitHub has no multi-select list).
+      ios27:
+        description: 'iOS 27'
+        type: boolean
+        default: true
+      ios26:
+        description: 'iOS 26'
+        type: boolean
+        default: true
+      ios18:
+        description: 'iOS 18'
+        type: boolean
+        default: true
+      ios17:
+        description: 'iOS 17'
+        type: boolean
+        default: true
+      ios16:
+        description: 'iOS 16 (launch check only)'
+        type: boolean
+        default: true
+  # The re-run when GitHub had no Mac starts this workflow itself, without
+  # a field on the Run workflow form (only the default branch's copy runs).
+  repository_dispatch:
+    types: [ios-ui-crash-walk-retry]
+  # Manual only (Actions → Run workflow): no longer runs on every push.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ui-crash-walk-${{ github.ref }}${{ github.event.client_payload.retry_of && '-retry' || '' }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    name: Versions to test
+    runs-on: ubuntu-latest
+    permissions:
+      # Saves the answers of the first run (.github/ios-autotest.json).
+      contents: write
+      # Earlier runs of this workflow, to find the last one that passed.
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+      ios16: ${{ steps.plan.outputs.ios16 }}
+      tabs: ${{ steps.scope.outputs.tabs }}
+      walk_tests: ${{ steps.scope.outputs.walk_tests }}
+      crawl_minutes: ${{ steps.scope.outputs.crawl_minutes }}
+      variants: ${{ steps.scope.outputs.variants }}
+      forbidden: ${{ steps.settings.outputs.forbidden }}
+      no_login: ${{ steps.settings.outputs.no_login }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Get the crawler (and its scope script)
+        uses: actions/checkout@v6
+        with:
+          repository: nguyenanhtruongvn/sukavinagroup-ios
+          ref: ${{ github.repository == 'nguyenanhtruongvn/sukavinagroup-ios' && github.sha || 'main' }}
+          sparse-checkout: tools/ios-auto-crawl
+          path: .autocrawl
+
+      - name: Settings asked only on the first run
+        id: settings
+        shell: bash
+        env:
+          CONFIG: .github/ios-autotest.json
+          INPUT_FORBIDDEN: ${{ inputs.forbidden }}
+          VAR_FORBIDDEN: ${{ vars.CRAWL_FORBIDDEN }}
+          HAS_LOGIN: ${{ (secrets.TEST_LOGIN_USER || secrets.SUKAVINA_TEST_EMPLOYEE_CODE) && 'yes' || '' }}
+          BRANCH: ${{ github.ref_name }}
+          SUMMARY: ${{ github.step_summary }}
+        run: |
+          set -euo pipefail
+          python3 .autocrawl/tools/ios-auto-crawl/settings.py >> "$GITHUB_OUTPUT"
+
+      - name: What this change touches
+        id: scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ios-ui-crash-walk.yml
+          RUN_ID: ${{ github.run_id }}
+          SCOPE: ${{ inputs.scope == 'Toàn bộ' && 'full' || 'changes' }}
+          AREAS: .github/ios-test-areas.json
+          CRAWL_MINUTES: '30'
+          PER_TAB_MINUTES: '8'
+          PER_VARIANT_MINUTES: '3'
+          SUMMARY: ${{ github.step_summary }}
+        run: |
+          set -euo pipefail
+          python3 .autocrawl/tools/ios-auto-crawl/scope.py >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          # Manual runs only: every box is a choice (all ticked by default).
+          chosen = {
+              '27': ${{ inputs.ios27 && 'True' || 'False' }},
+              '26': ${{ inputs.ios26 && 'True' || 'False' }},
+              '18': ${{ inputs.ios18 && 'True' || 'False' }},
+              '17': ${{ inputs.ios17 && 'True' || 'False' }},
+          }
+          # Xcode 27's UI testing cannot read iOS 17/18 simulators: there the
+          # test runner comes from Xcode 16.4 and drives the Xcode 27 app.
+          runners = {'27': ('xcode-27', '27'), '26': ('macos-26', '26'), '18': ('macos-15', '16.4'), '17': ('macos-15', '16.4')}
+          # none: nothing the app uses changed since the last full pass (no Mac);
+          # build: only an extension changed (build, iOS 16 launch); test: the rest.
+          macs = '${{ steps.scope.outputs.macs }}' or 'test'
+          include = [{'ios': v, 'runner': runners[v][0], 'xcode': runners[v][1]} for v in ('27', '26', '18', '17') if chosen[v] and macs == 'test']
+          print('matrix=' + json.dumps({'include': include}))
+          print('any=' + ('true' if include else 'false'))
+          print('ios16=' + ('true' if ${{ inputs.ios16 && 'True' || 'False' }} and macs != 'none' else 'false'))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  app:
+    name: Xcode 27 simulator app
+    needs: plan
+    # Nothing ticked: no Mac at all.
+    if: ${{ needs.plan.outputs.any == 'true' || needs.plan.outputs.ios16 == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 40
+    # Detected here once; the walk jobs take these instead of detecting again.
+    outputs:
+      container_flag: ${{ steps.detect.outputs.IOS_CONTAINER_FLAG }}
+      container: ${{ steps.detect.outputs.IOS_CONTAINER }}
+      project_dir: ${{ steps.detect.outputs.IOS_PROJECT_DIR }}
+      scheme: ${{ steps.detect.outputs.IOS_SCHEME }}
+      bundle_id: ${{ steps.detect.outputs.IOS_APP_BUNDLE_ID }}
+      wrapper: ${{ steps.detect.outputs.IOS_APP_WRAPPER }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode 27 and detect the app
+        id: detect
+        shell: bash
+        env:
+          IOS_OVERRIDE_PROJECT: ${{ vars.IOS_PROJECT }}
+          IOS_OVERRIDE_SCHEME: ${{ vars.IOS_SCHEME }}
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select --switch "$XCODE_APP/Contents/Developer"; fi
+          xcodebuild -version
+          # Detect the iOS app (project, scheme, bundle ID, extensions). Built in, no extra file needed.
+          cat > "$RUNNER_TEMP/detect-ios-app.sh" <<'DETECT_IOS_APP'
+          #!/usr/bin/env bash
+          # Finds the iOS app in this repository so the release workflows need no per-app editing.
+          #
+          # Writes to $GITHUB_ENV (and $GITHUB_OUTPUT when set):
+          #   IOS_CONTAINER_FLAG   -project or -workspace
+          #   IOS_CONTAINER        path to the .xcodeproj (or .xcworkspace when a Podfile is used)
+          #   IOS_PROJECT_DIR      folder that holds the .xcodeproj (entitlement paths are relative to it)
+          #   IOS_SCHEME           scheme that builds the app
+          #   IOS_APP_BUNDLE_ID    bundle ID of the app target (Release)
+          #   IOS_APP_WRAPPER      built product name, e.g. App.app
+          #   IOS_APP_ENTITLEMENTS entitlements file of the app, relative to the repo root ('' when none)
+          #   IOS_APP_NAME         display name of the app (CFBundleDisplayName, else PRODUCT_NAME)
+          #   IOS_IPA_NAME         file-safe name for the .ipa (ASCII, no spaces)
+          #   IOS_EXTENSIONS       one line per app extension: "<Product>.appex|<bundle id>|<entitlements or ''>"
+          #                        (multi-line value, written with a heredoc delimiter)
+          #
+          # Values can be forced with repository variables vars.IOS_PROJECT / IOS_SCHEME / IOS_APP_BUNDLE_ID /
+          # IOS_IPA_NAME, which the workflows pass in as IOS_OVERRIDE_PROJECT / _SCHEME / _BUNDLE_ID / _IPA_NAME
+          # (different names, so they never shadow the detected values written to $GITHUB_ENV).
+          set -euo pipefail
+
+          say() { printf '%s\n' "$*" >&2; }
+
+          # ---------- 1. project ----------
+          PROJECT="${IOS_OVERRIDE_PROJECT:-}"
+          if [ -z "$PROJECT" ]; then
+            PROJECT="$(
+              find . -name '*.xcodeproj' -type d \
+                -not -path '*/Pods/*' -not -path '*/node_modules/*' -not -path '*/build/*' \
+                -not -path '*/DerivedData/*' -not -path '*/.build/*' -not -path '*/Carthage/*' \
+                -not -path '*.xcodeproj/*' 2>/dev/null \
+              | awk '{ n = gsub("/", "/"); print n "\t" $0 }' | sort -n | head -n 1 | cut -f2
+            )"
+          fi
+          PROJECT="${PROJECT#./}"
+          [ -n "$PROJECT" ] && [ -d "$PROJECT" ] || { say "ERROR: no .xcodeproj found (set the IOS_PROJECT repository variable)."; exit 1; }
+          PROJECT_DIR="$(dirname "$PROJECT")"
+
+          CONTAINER_FLAG="-project"
+          CONTAINER="$PROJECT"
+          if [ -f "$PROJECT_DIR/Podfile" ]; then
+            if ! ls -d "$PROJECT_DIR"/*.xcworkspace >/dev/null 2>&1 || [ ! -d "$PROJECT_DIR/Pods" ]; then
+              say "Podfile found: running pod install"
+              (cd "$PROJECT_DIR" && pod install)
+            fi
+            WS="$(ls -d "$PROJECT_DIR"/*.xcworkspace 2>/dev/null | head -n 1 || true)"
+            if [ -n "$WS" ]; then CONTAINER_FLAG="-workspace"; CONTAINER="$WS"; fi
+          fi
+
+          # ---------- 2. scheme + build settings ----------
+          settings_json() {   # $1 = scheme
+            xcodebuild "$CONTAINER_FLAG" "$CONTAINER" -scheme "$1" -configuration Release -sdk iphoneos \
+              -showBuildSettings -json 2>/dev/null
+          }
+          has_app_target() {  # stdin = settings json, prints the app's bundle id when the scheme builds an app
+            python3 -c '
+          import json, sys
+          try: data = json.load(sys.stdin)
+          except Exception: sys.exit(1)
+          for t in data:
+              s = t.get("buildSettings", {})
+              if s.get("WRAPPER_EXTENSION") == "app" and s.get("PRODUCT_TYPE", "").startswith("com.apple.product-type.application"):
+                  print(s.get("PRODUCT_BUNDLE_IDENTIFIER", "")); sys.exit(0)
+          sys.exit(1)'
+          }
+
+          SCHEME="${IOS_OVERRIDE_SCHEME:-}"
+          SETTINGS=""
+          if [ -n "$SCHEME" ]; then
+            SETTINGS="$(settings_json "$SCHEME")"
+          else
+            SCHEMES="$(
+              xcodebuild "$CONTAINER_FLAG" "$CONTAINER" -list -json 2>/dev/null | python3 -c '
+          import json, sys, os
+          d = json.load(sys.stdin); d = d.get("project") or d.get("workspace") or {}
+          schemes = d.get("schemes", [])
+          base = os.path.splitext(os.path.basename(sys.argv[1]))[0]
+          # the scheme named like the project first, test-only schemes last
+          order = {s: i for i, s in enumerate(schemes)}
+          schemes = sorted(schemes, key=lambda s: (s != base, "test" in s.lower(), order[s]))
+          print("\n".join(schemes))' "$CONTAINER"
+            )"
+            while IFS= read -r s; do
+              [ -n "$s" ] || continue
+              J="$(settings_json "$s" || true)"
+              if printf '%s' "$J" | has_app_target >/dev/null; then SCHEME="$s"; SETTINGS="$J"; break; fi
+            done <<< "$SCHEMES"
+          fi
+          [ -n "$SCHEME" ] && [ -n "$SETTINGS" ] || { say "ERROR: no scheme builds an iOS app (set the IOS_SCHEME repository variable)."; exit 1; }
+
+          # ---------- 3. app + extensions from the build settings ----------
+          # A scheme's settings list only the app target, so extensions come from every target of the project.
+          ALL_SETTINGS="$(xcodebuild -project "$PROJECT" -alltargets -configuration Release -sdk iphoneos -showBuildSettings -json 2>/dev/null || echo '[]')"
+          PARSED="$(
+            { printf '%s' "$SETTINGS"; printf '\n%s\n' "__ALL__"; printf '%s' "$ALL_SETTINGS"; } | PROJECT_DIR="$PROJECT_DIR" python3 -c '
+          import json, os, re, sys, unicodedata
+          raw = sys.stdin.read().split("\n__ALL__\n", 1)
+          data = json.loads(raw[0]); pdir = os.environ["PROJECT_DIR"]
+          try: alltargets = json.loads(raw[1]) if len(raw) > 1 and raw[1].strip() else []
+          except Exception: alltargets = []
+          def rel(p):
+              if not p: return ""
+              p = os.path.normpath(os.path.join(pdir, p)) if not os.path.isabs(p) else p
+              return p if os.path.isfile(p) else ""
+          app = None; exts = []; seen = set()
+          for t in data + alltargets:
+              s = t.get("buildSettings", {})
+              w = s.get("WRAPPER_EXTENSION")
+              if w == "app" and s.get("PRODUCT_TYPE", "").startswith("com.apple.product-type.application") and app is None:
+                  app = s
+              elif w == "appex" and s.get("PRODUCT_BUNDLE_IDENTIFIER") and s.get("FULL_PRODUCT_NAME") not in seen:
+                  seen.add(s.get("FULL_PRODUCT_NAME"))
+                  exts.append("%s|%s|%s" % (s.get("FULL_PRODUCT_NAME", ""), s.get("PRODUCT_BUNDLE_IDENTIFIER", ""), rel(s.get("CODE_SIGN_ENTITLEMENTS"))))
+          # only extensions that belong to this app (bundle ID prefix)
+          bid = app.get("PRODUCT_BUNDLE_IDENTIFIER", "") if app else ""
+          if bid: exts = [e for e in exts if e.split("|")[1].startswith(bid + ".")]
+          if app is None: sys.exit("no app target")
+          name = app.get("INFOPLIST_KEY_CFBundleDisplayName") or app.get("PRODUCT_NAME") or "App"
+          info = app.get("INFOPLIST_FILE")
+          if info:
+              ip = os.path.join(pdir, info)
+              if os.path.isfile(ip):
+                  import plistlib
+                  try:
+                      v = plistlib.load(open(ip, "rb")).get("CFBundleDisplayName")
+                      if v and "$(" not in v: name = v
+                  except Exception: pass
+          ipa = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+          ipa = re.sub(r"[^A-Za-z0-9._-]+", "", ipa) or "App"
+          print("BUNDLE=" + app.get("PRODUCT_BUNDLE_IDENTIFIER", ""))
+          print("WRAPPER=" + app.get("FULL_PRODUCT_NAME", ""))
+          print("ENT=" + rel(app.get("CODE_SIGN_ENTITLEMENTS")))
+          print("NAME=" + name)
+          print("IPA=" + ipa)
+          for e in exts: print("EXT=" + e)'
+          )"
+          get() { printf '%s\n' "$PARSED" | sed -n "s/^$1=//p" | head -n 1; }
+          APP_BUNDLE_ID="${IOS_OVERRIDE_BUNDLE_ID:-$(get BUNDLE)}"
+          APP_WRAPPER="$(get WRAPPER)"
+          APP_ENT="$(get ENT)"
+          APP_NAME="$(get NAME)"
+          IPA_NAME="${IOS_OVERRIDE_IPA_NAME:-$(get IPA)}"
+          EXTENSIONS="$(printf '%s\n' "$PARSED" | sed -n 's/^EXT=//p')"
+          [ -n "$APP_BUNDLE_ID" ] && [ -n "$APP_WRAPPER" ] || { say "ERROR: could not read the app bundle ID / product name."; exit 1; }
+
+          # ---------- 4. publish ----------
+          emit() {   # name value (value may be multi-line)
+            local f
+            for f in "${GITHUB_ENV:-}" "${GITHUB_OUTPUT:-}"; do
+              [ -n "$f" ] || continue
+              { echo "$1<<__IOS_DETECT__"; printf '%s\n' "$2"; echo "__IOS_DETECT__"; } >> "$f"
+            done
+          }
+          emit IOS_CONTAINER_FLAG "$CONTAINER_FLAG"
+          emit IOS_CONTAINER "$CONTAINER"
+          emit IOS_PROJECT_DIR "$PROJECT_DIR"
+          emit IOS_SCHEME "$SCHEME"
+          emit IOS_APP_BUNDLE_ID "$APP_BUNDLE_ID"
+          emit IOS_APP_WRAPPER "$APP_WRAPPER"
+          emit IOS_APP_ENTITLEMENTS "$APP_ENT"
+          emit IOS_APP_NAME "$APP_NAME"
+          emit IOS_IPA_NAME "$IPA_NAME"
+          emit IOS_EXTENSIONS "$EXTENSIONS"
+
+          {
+            echo "======================================"
+            echo "Detected iOS app"
+            echo "Container  : $CONTAINER_FLAG $CONTAINER"
+            echo "Scheme     : $SCHEME"
+            echo "Bundle ID  : $APP_BUNDLE_ID"
+            echo "Product    : $APP_WRAPPER"
+            echo "Name / IPA : $APP_NAME / $IPA_NAME.ipa"
+            echo "Entitlements: ${APP_ENT:-none}"
+            echo "Extensions :"
+            if [ -n "$EXTENSIONS" ]; then printf '  %s\n' $EXTENSIONS; else echo "  (none)"; fi
+            echo "======================================"
+          } >&2
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Detected iOS app"
+              echo "| | |"; echo "|---|---|"
+              echo "| Project | \`$CONTAINER\` |"; echo "| Scheme | \`$SCHEME\` |"
+              echo "| Bundle ID | \`$APP_BUNDLE_ID\` |"; echo "| Name | $APP_NAME |"
+              echo "| Extensions | $(printf '%s' "$EXTENSIONS" | cut -d'|' -f1-2 | tr '\n' ' ') |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          DETECT_IOS_APP
+          bash "$RUNNER_TEMP/detect-ios-app.sh"
+
+      - name: Build the app with Xcode 27 for the simulator
+        shell: bash
+        run: |
+          set +e
+          xcodebuild build \
+            "$IOS_CONTAINER_FLAG" "$IOS_CONTAINER" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            > "$RUNNER_TEMP/build.log" 2>&1
+          STATUS=$?
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/build.log" | tail -n 40
+          [ $STATUS -eq 0 ] || exit $STATUS
+          cd "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator"
+          ditto -c -k --keepParent "$IOS_APP_WRAPPER" "$GITHUB_WORKSPACE/App-xcode27-sim.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: App-xcode27-sim
+          path: App-xcode27-sim.zip
+          retention-days: 1
+
+  launch-ios16:
+    name: iOS 16 launch check
+    needs: [plan, app]
+    if: ${{ needs.plan.outputs.ios16 == 'true' }}
+    # iOS 16 has to download its simulator runtime first. No sign-in, so it
+    # can run beside the walk.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ios: '16'
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: App-xcode27-sim
+
+      - name: Find an iOS ${{ matrix.ios }} simulator runtime
+        id: runtime
+        shell: bash
+        run: |
+          set -uo pipefail
+          sw_vers
+          xcrun simctl list runtimes
+          RUNTIME="$(xcrun simctl list runtimes -j | python3 -c "
+          import json, sys
+          major = sys.argv[1]
+          rts = [r for r in json.load(sys.stdin)['runtimes'] if r.get('platform') == 'iOS' and r.get('isAvailable') and r['version'].split('.')[0] == major]
+          # Plain runtimes first (not device-specific ones such as iOS-27-2-iPhone19-4).
+          rts.sort(key=lambda r: ('iPhone' not in r['identifier'].split('SimRuntime.')[-1], [int(x) for x in r['version'].split('.')]))
+          print(rts[-1]['identifier'] if rts else '')
+          " "${{ matrix.ios }}")"
+          if [ -z "$RUNTIME" ]; then
+            # Not preinstalled: download it with Xcode 16.4 (or xcodes).
+            case "${{ matrix.ios }}" in 16) V=16.4 ;; 17) V=17.5 ;; *) V="" ;; esac
+            X16="$(ls -d /Applications/Xcode_16.4*.app 2>/dev/null | head -n 1)"
+            [ -n "$X16" ] && sudo xcode-select --switch "$X16/Contents/Developer"
+            if [ -n "$V" ]; then
+              sudo xcodebuild -downloadPlatform iOS -buildVersion "$V" 2>&1 | grep -vE "%|Preparing" | tail -n 5 || true
+              if ! xcrun simctl list runtimes | grep -q "iOS ${{ matrix.ios }}\."; then
+                command -v xcodes >/dev/null || brew install xcodesorg/made/xcodes >/dev/null 2>&1
+                sudo xcodes runtimes install "iOS $V" 2>&1 | grep -v "%" | tail -n 10 || true
+              fi
+            fi
+            RUNTIME="$(xcrun simctl list runtimes -j | python3 -c "
+          import json, sys
+          major = sys.argv[1]
+          rts = [r for r in json.load(sys.stdin)['runtimes'] if r.get('platform') == 'iOS' and r.get('isAvailable') and r['version'].split('.')[0] == major]
+          print(rts[-1]['identifier'] if rts else '')
+          " "${{ matrix.ios }}")"
+          fi
+          if [ -z "$RUNTIME" ]; then
+            echo "::error::No iOS ${{ matrix.ios }} simulator runtime on ${{ matrix.runner }}."
+            exit 1
+          fi
+          echo "runtime=$RUNTIME" >> "$GITHUB_OUTPUT"
+          echo "Using $RUNTIME"
+
+      - name: Launch on iOS ${{ matrix.ios }} and check it keeps running
+        shell: bash
+        run: |
+          set -euo pipefail
+          ditto -x -k App-xcode27-sim.zip .
+          APP_DIR="$(ls -d *.app | head -n 1)"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_DIR/Info.plist")"
+          echo "App: $APP_DIR ($BUNDLE_ID)"
+          RUNTIME="${{ steps.runtime.outputs.runtime }}"
+          # An iPhone model this runtime supports (an iPhone 16 cannot run iOS 17).
+          PICKED="$(xcrun simctl list runtimes -j | python3 -c "
+          import json, sys, os, plistlib
+          # The smallest iPhone this runtime supports (oldest first on a tie):
+          # small screens show layout problems that big ones hide.
+          rt = [r for r in json.load(sys.stdin)['runtimes'] if r['identifier'] == sys.argv[1]][0]
+          best = None
+          for i, d in enumerate(rt.get('supportedDeviceTypes', [])):
+              if not d['name'].startswith('iPhone'): continue
+              size = None
+              for f in ('profile.plist', 'capabilities.plist'):
+                  try: p = plistlib.load(open(os.path.join(d.get('bundlePath', ''), 'Contents/Resources', f), 'rb'))
+                  except Exception: continue
+                  p = p.get('capabilities', p).get('ScreenDimensionsCapability', p)
+                  hh = p.get('mainScreenHeight', p.get('main-screen-height'))
+                  ww = p.get('mainScreenWidth', p.get('main-screen-width'))
+                  k = float(p.get('mainScreenScale', p.get('main-screen-scale')) or 1)
+                  if hh and ww: size = (round(hh / k), round(ww / k)); break
+              if size is None:
+                  # No screen size on disk (newer Xcode): rank by the name.
+                  n = d['name']
+                  size = (667, 375) if ' SE' in n else (812, 375) if 'mini' in n else (9000 + sum(x in n for x in ('Pro', 'Plus', 'Max', 'Air')) - n.split(' (')[0].endswith('e'), 9999)
+                  print('No screen size on disk for ' + n + '; ranked by name', file=sys.stderr)
+              if best is None or (size, i) < best[0]: best = ((size, i), d)
+          (h, w), _ = best[0]
+          print(best[1]['identifier'] + chr(9) + best[1]['name'] + chr(9) + ('%dx%d' % (w, h) if w < 8000 else '? (by name)'))
+          " "$RUNTIME")"
+          DEVICE_TYPE="$(echo "$PICKED" | cut -f1)"
+          echo "Device: $(echo "$PICKED" | cut -f2) ($(echo "$PICKED" | cut -f3) points)"
+          echo "- iOS ${{ matrix.ios }}: $(echo "$PICKED" | cut -f2), $(echo "$PICKED" | cut -f3) điểm" >> "$GITHUB_STEP_SUMMARY"
+          UDID="$(xcrun simctl create "Smoke iOS ${{ matrix.ios }}" "$DEVICE_TYPE" "$RUNTIME")"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          mkdir -p ~/Library/Logs/DiagnosticReports
+          BEFORE="$(date +%s)"
+          xcrun simctl install "$UDID" "$APP_DIR"
+          LAUNCH="$(xcrun simctl launch "$UDID" "$BUNDLE_ID")"
+          echo "$LAUNCH"
+          PID="$(echo "$LAUNCH" | awk -F': ' '{print $2}')"
+          sleep 20
+          xcrun simctl io "$UDID" screenshot "screen-ios${{ matrix.ios }}.png" || true
+          # Only this app's crash reports, written after the launch.
+          CRASHED=""
+          for f in ~/Library/Logs/DiagnosticReports/*.ips; do
+            [ -e "$f" ] || continue
+            [ "$(stat -f %m "$f")" -ge "$BEFORE" ] || continue
+            if grep -qF "$BUNDLE_ID" "$f"; then
+              echo "== $f"; head -c 8000 "$f"; echo
+              CRASHED=1
+            fi
+          done
+          if [ -n "$CRASHED" ]; then
+            echo "::error::The app crashed on iOS ${{ matrix.ios }}."
+            exit 1
+          fi
+          if ! ps -p "$PID" > /dev/null; then
+            echo "::error::The app is not running 20 s after launch on iOS ${{ matrix.ios }}."
+            exit 1
+          fi
+          echo "iOS ${{ matrix.ios }} ($RUNTIME): launched and still running after 20 s (pid $PID)."
+
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-ios${{ matrix.ios }}
+          path: screen-ios${{ matrix.ios }}.png
+          if-no-files-found: ignore
+
+  walk:
+    name: Walk iOS ${{ matrix.ios }}
+    needs: [plan, app]
+    if: ${{ needs.plan.outputs.any == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    # iOS 17 downloads a 7 GB simulator first.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      # All ticked versions at once: the server keeps one session per device,
+      # so the test account can be signed in on every simulator together.
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: App-xcode27-sim
+
+      - name: Select Xcode ${{ matrix.xcode }} (test runner)
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_${{ matrix.xcode }}*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select --switch "$XCODE_APP/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: The app (detected once by job "Xcode 27 simulator app")
+        shell: bash
+        env:
+          D_FLAG: ${{ needs.app.outputs.container_flag }}
+          D_CONTAINER: ${{ needs.app.outputs.container }}
+          D_PROJECT_DIR: ${{ needs.app.outputs.project_dir }}
+          D_SCHEME: ${{ needs.app.outputs.scheme }}
+          D_BUNDLE: ${{ needs.app.outputs.bundle_id }}
+          D_WRAPPER: ${{ needs.app.outputs.wrapper }}
+        run: |
+          set -euo pipefail
+          {
+            echo "IOS_CONTAINER_FLAG=$D_FLAG"
+            echo "IOS_CONTAINER=$D_CONTAINER"
+            echo "IOS_PROJECT_DIR=$D_PROJECT_DIR"
+            echo "IOS_SCHEME=$D_SCHEME"
+            echo "IOS_APP_BUNDLE_ID=$D_BUNDLE"
+            echo "IOS_APP_WRAPPER=$D_WRAPPER"
+          } >> "$GITHUB_ENV"
+          echo "App: $D_FLAG $D_CONTAINER, scheme $D_SCHEME, $D_BUNDLE ($D_WRAPPER)"
+          # CocoaPods: the UI tests build against the same workspace.
+          if [ "$D_FLAG" = "-workspace" ] && [ -f "$D_PROJECT_DIR/Podfile" ] && [ ! -d "$D_PROJECT_DIR/Pods" ]; then
+            (cd "$D_PROJECT_DIR" && pod install)
+          fi
+
+      - name: Find the app's own walk (CrashWalkTests)
+        id: scripted
+        shell: bash
+        run: |
+          # The UI test target is the folder that holds CrashWalkTests.swift.
+          FILE="$(find "${IOS_PROJECT_DIR:-.}" -name CrashWalkTests.swift -not -path '*/Pods/*' -not -path '*/.build/*' 2>/dev/null | head -n 1)"
+          TARGET=""
+          if [ -n "$FILE" ] && grep -q "class CrashWalkTests" "$FILE"; then TARGET="$(basename "$(dirname "$FILE")")"; fi
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          if [ -n "$TARGET" ]; then echo "Scripted walk: $TARGET/CrashWalkTests"; else echo "No CrashWalkTests in this project: the crawl alone tests the app."; fi
+
+      - name: Build the UI tests, then put in the Xcode 27 app
+        if: ${{ steps.scripted.outputs.target != '' }}
+        shell: bash
+        run: |
+          set +e
+          xcodebuild build-for-testing \
+            "$IOS_CONTAINER_FLAG" "$IOS_CONTAINER" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            > "$RUNNER_TEMP/build.log" 2>&1
+          STATUS=$?
+          grep -E "error:|TEST BUILD" "$RUNNER_TEMP/build.log" | tail -n 40
+          [ $STATUS -eq 0 ] || exit $STATUS
+          PRODUCTS="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator"
+          rm -rf "$PRODUCTS/$IOS_APP_WRAPPER"
+          ditto -x -k App-xcode27-sim.zip "$PRODUCTS"
+          echo "App under test built with Xcode: $(/usr/libexec/PlistBuddy -c 'Print :DTXcode' "$PRODUCTS/$IOS_APP_WRAPPER/Info.plist" 2>/dev/null)"
+
+      - name: Check the test account secrets
+        env:
+          CODE: ${{ secrets.TEST_LOGIN_USER || secrets.SUKAVINA_TEST_EMPLOYEE_CODE }}
+          PASSWORD: ${{ secrets.TEST_LOGIN_PASSWORD || secrets.SUKAVINA_TEST_PASSWORD }}
+          SCRIPTED: ${{ steps.scripted.outputs.target }}
+        shell: bash
+        run: |
+          if [ -z "$CODE" ] || [ -z "$PASSWORD" ]; then
+            MSG="Add the repository secrets TEST_LOGIN_USER and TEST_LOGIN_PASSWORD (Settings > Secrets and variables > Actions)"
+            # The scripted walk needs the account; the crawl alone can test the signed-out screens.
+            if [ -n "$SCRIPTED" ]; then echo "::error::$MSG."; exit 1; fi
+            echo "::warning::$MSG; without them only the screens before sign-in are crawled."
+          fi
+
+      - name: iOS ${{ matrix.ios }} simulator
+        id: sim
+        shell: bash
+        run: |
+          set +e
+          find_runtime() {
+            xcrun simctl list runtimes -j | python3 -c "
+          import json, sys
+          major = sys.argv[1]
+          rts = [r for r in json.load(sys.stdin)['runtimes'] if r.get('platform') == 'iOS' and r.get('isAvailable') and r['version'].split('.')[0] == major]
+          rts.sort(key=lambda r: ('iPhone' not in r['identifier'].split('SimRuntime.')[-1], [int(x) for x in r['version'].split('.')]))
+          print(rts[-1]['identifier'] if rts else '')
+          " "${{ matrix.ios }}"
+          }
+          RUNTIME="$(find_runtime)"
+          if [ -z "$RUNTIME" ]; then
+            case "${{ matrix.ios }}" in 16) V=16.4 ;; 17) V=17.5 ;; 18) V=18.6 ;; 26) V=26.0 ;; *) V="" ;; esac
+            echo "Downloading the iOS $V simulator runtime"
+            if [ -n "$V" ]; then sudo xcodebuild -downloadPlatform iOS -buildVersion "$V" 2>&1 | grep -vE "%|Preparing" | tail -n 5; fi
+            if [ -z "$(find_runtime)" ]; then
+              command -v xcodes >/dev/null || brew install xcodesorg/made/xcodes >/dev/null 2>&1
+              sudo xcodes runtimes install "iOS $V" 2>&1 | grep -v "%" | tail -n 10
+            fi
+            RUNTIME="$(find_runtime)"
+          fi
+          if [ -z "$RUNTIME" ]; then
+            echo "::error::No iOS ${{ matrix.ios }} simulator runtime."
+            exit 1
+          fi
+          PICKED="$(xcrun simctl list runtimes -j | python3 -c "
+          import json, sys, os, plistlib
+          # The smallest iPhone this runtime supports (oldest first on a tie):
+          # small screens show layout problems that big ones hide.
+          rt = [r for r in json.load(sys.stdin)['runtimes'] if r['identifier'] == sys.argv[1]][0]
+          best = None
+          for i, d in enumerate(rt.get('supportedDeviceTypes', [])):
+              if not d['name'].startswith('iPhone'): continue
+              size = None
+              for f in ('profile.plist', 'capabilities.plist'):
+                  try: p = plistlib.load(open(os.path.join(d.get('bundlePath', ''), 'Contents/Resources', f), 'rb'))
+                  except Exception: continue
+                  p = p.get('capabilities', p).get('ScreenDimensionsCapability', p)
+                  hh = p.get('mainScreenHeight', p.get('main-screen-height'))
+                  ww = p.get('mainScreenWidth', p.get('main-screen-width'))
+                  k = float(p.get('mainScreenScale', p.get('main-screen-scale')) or 1)
+                  if hh and ww: size = (round(hh / k), round(ww / k)); break
+              if size is None:
+                  # No screen size on disk (newer Xcode): rank by the name.
+                  n = d['name']
+                  size = (667, 375) if ' SE' in n else (812, 375) if 'mini' in n else (9000 + sum(x in n for x in ('Pro', 'Plus', 'Max', 'Air')) - n.split(' (')[0].endswith('e'), 9999)
+                  print('No screen size on disk for ' + n + '; ranked by name', file=sys.stderr)
+              if best is None or (size, i) < best[0]: best = ((size, i), d)
+          (h, w), _ = best[0]
+          print(best[1]['identifier'] + chr(9) + best[1]['name'] + chr(9) + ('%dx%d' % (w, h) if w < 8000 else '? (by name)'))
+          " "$RUNTIME")"
+          DEVICE_TYPE="$(echo "$PICKED" | cut -f1)"
+          UDID="$(xcrun simctl create "Walk iOS ${{ matrix.ios }}" "$DEVICE_TYPE" "$RUNTIME")"
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null
+          # The scripted walk and the first crawl run in light mode.
+          xcrun simctl ui "$UDID" appearance light || true
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "Using $RUNTIME on $(echo "$PICKED" | cut -f2), $(echo "$PICKED" | cut -f3) points ($UDID)"
+          echo "### iOS ${{ matrix.ios }}: $(echo "$PICKED" | cut -f2) ($(echo "$PICKED" | cut -f3) điểm)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Walk every screen on iOS ${{ matrix.ios }}
+        if: ${{ steps.scripted.outputs.target != '' && needs.plan.outputs.walk_tests != 'none' }}
+        env:
+          TEST_RUNNER_SUKAVINA_TEST_EMPLOYEE_CODE: ${{ secrets.SUKAVINA_TEST_EMPLOYEE_CODE || secrets.TEST_LOGIN_USER }}
+          TEST_RUNNER_SUKAVINA_TEST_PASSWORD: ${{ secrets.SUKAVINA_TEST_PASSWORD || secrets.TEST_LOGIN_PASSWORD }}
+          TEST_RUNNER_TEST_LOGIN_USER: ${{ secrets.TEST_LOGIN_USER || secrets.SUKAVINA_TEST_EMPLOYEE_CODE }}
+          TEST_RUNNER_TEST_LOGIN_PASSWORD: ${{ secrets.TEST_LOGIN_PASSWORD || secrets.SUKAVINA_TEST_PASSWORD }}
+          WALK_TARGET: ${{ steps.scripted.outputs.target }}
+          # Empty: every walk test; else only those this change touches.
+          WALK_TESTS: ${{ needs.plan.outputs.walk_tests }}
+        shell: bash
+        run: |
+          set +e
+          ONLY=("-only-testing:$WALK_TARGET/CrashWalkTests")
+          if [ -n "$WALK_TESTS" ]; then
+            ONLY=()
+            IFS=, read -ra NAMES <<< "$WALK_TESTS"
+            for n in "${NAMES[@]}"; do ONLY+=("-only-testing:$WALK_TARGET/CrashWalkTests/$n"); done
+            echo "Only the walk tests this change touches: $WALK_TESTS"
+          fi
+          xcodebuild test-without-building \
+            "$IOS_CONTAINER_FLAG" "$IOS_CONTAINER" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/walk.xcresult" \
+            "${ONLY[@]}" \
+            -retry-tests-on-failure -test-iterations 2 \
+            > "$RUNNER_TEMP/test.log" 2>&1
+          STATUS=$?
+          echo "xcodebuild exit status: $STATUS"
+          grep -E "WALK:|Test Case|error:|TEST EXECUTE|TEST SUCCEEDED|TEST FAILED" "$RUNNER_TEMP/test.log" | tail -n 160
+          if [ $STATUS -ne 0 ] && ! grep -q "Test Case" "$RUNNER_TEMP/test.log"; then
+            echo "---- xcodebuild output (tail) ----"
+            tail -n 40 "$RUNNER_TEMP/test.log"
+            echo "---- result summary ----"
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/walk.xcresult" 2>&1 | head -c 4000
+            echo
+            xcrun xcresulttool get --legacy --format json --path "$RUNNER_TEMP/walk.xcresult" 2>/dev/null \
+              | python3 -c "import json,sys; d=json.load(sys.stdin); [print('issue:', i.get('message',{}).get('_value','')) for k in ('errorSummaries','testFailureSummaries') for i in d.get('issues',{}).get(k,{}).get('_values',[])]" || true
+          fi
+          # The app's crash reports: exception and crashed-thread frames only.
+          APP_EXEC="${IOS_APP_WRAPPER%.app}"
+          for f in ~/Library/Logs/DiagnosticReports/"$APP_EXEC"[-_]*.ips ~/Library/Logs/DiagnosticReports/AppUITests-Runner*.ips; do
+            [ -e "$f" ] || continue
+            echo "==== $(basename "$f")"
+            python3 - "$f" <<'PY'
+          import json, sys
+          text = open(sys.argv[1]).read()
+          body = json.loads(text.split(chr(10), 1)[1])
+          print('exception:', body.get('exception'))
+          print('termination:', body.get('termination', {}).get('indicator'))
+          images = body.get('usedImages', [])
+          thread = next((t for t in body.get('threads', []) if t.get('triggered')), None)
+          if thread:
+              for frame in thread.get('frames', [])[:30]:
+                  image = images[frame.get('imageIndex', 0)].get('name', '?') if images else '?'
+                  print('  ', image, frame.get('symbol', ''), '+', frame.get('symbolLocation', ''))
+          PY
+          done
+          exit $STATUS
+
+      # ---- Tự dò màn hình: runs even when the scripted walk failed ----
+      - name: Put the app on the simulator for the crawl
+        id: crawlapp
+        if: ${{ always() && steps.sim.outcome == 'success' && needs.plan.outputs.crawl_minutes != '0' }}
+        shell: bash
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/crawl-app" && mkdir -p "$RUNNER_TEMP/crawl-app"
+          ditto -x -k App-xcode27-sim.zip "$RUNNER_TEMP/crawl-app"
+          # Installing over the walked app keeps its data, so the crawl starts signed in.
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/crawl-app/$IOS_APP_WRAPPER"
+          echo "executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$RUNNER_TEMP/crawl-app/$IOS_APP_WRAPPER/Info.plist")" >> "$GITHUB_OUTPUT"
+          echo "bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/crawl-app/$IOS_APP_WRAPPER/Info.plist")" >> "$GITHUB_OUTPUT"
+          # iOS 18 also gets the largest text size (both crawls).
+          if [ "${{ matrix.ios }}" = "18" ]; then
+            xcrun simctl ui "$UDID" content_size extra-extra-extra-large && echo "Crawl with the largest text size"
+          fi
+          xcrun simctl ui "$UDID" appearance light
+
+      - name: Get the crawler
+        if: ${{ always() && steps.crawlapp.outcome == 'success' }}
+        uses: actions/checkout@v6
+        with:
+          repository: nguyenanhtruongvn/sukavinagroup-ios
+          # This repository: the commit under test; any other app: the released crawler.
+          ref: ${{ github.repository == 'nguyenanhtruongvn/sukavinagroup-ios' && github.sha || 'main' }}
+          sparse-checkout: tools/ios-auto-crawl
+          path: .autocrawl
+
+      - name: Tự dò màn hình on iOS ${{ matrix.ios }} (sáng)
+        if: ${{ always() && steps.crawlapp.outcome == 'success' }}
+        uses: ./.autocrawl/tools/ios-auto-crawl
+        with:
+          udid: ${{ steps.sim.outputs.udid }}
+          label: iOS ${{ matrix.ios }} · sáng${{ matrix.ios == '18' && ' · chữ lớn nhất' || '' }}
+          bundle-id: ${{ steps.crawlapp.outputs.bundle_id }}
+          executable: ${{ steps.crawlapp.outputs.executable }}
+          login-user: ${{ secrets.TEST_LOGIN_USER || secrets.SUKAVINA_TEST_EMPLOYEE_CODE }}
+          login-password: ${{ secrets.TEST_LOGIN_PASSWORD || secrets.SUKAVINA_TEST_PASSWORD }}
+          minutes: ${{ needs.plan.outputs.crawl_minutes }}
+          tabs: ${{ needs.plan.outputs.tabs }}
+          variants: ${{ needs.plan.outputs.variants }}
+          no-login: ${{ needs.plan.outputs.no_login }}
+          # Labels of this app that look harmless but change data (asked once, .github/ios-autotest.json).
+          forbidden: ${{ needs.plan.outputs.forbidden }}
+
+      - name: Switch to dark mode
+        if: ${{ always() && steps.crawlapp.outcome == 'success' }}
+        shell: bash
+        run: xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance dark && echo "Dark mode on"
+
+      - name: Tự dò màn hình on iOS ${{ matrix.ios }} (tối)
+        if: ${{ always() && steps.crawlapp.outcome == 'success' }}
+        uses: ./.autocrawl/tools/ios-auto-crawl
+        with:
+          udid: ${{ steps.sim.outputs.udid }}
+          label: iOS ${{ matrix.ios }} · tối${{ matrix.ios == '18' && ' · chữ lớn nhất' || '' }}
+          bundle-id: ${{ steps.crawlapp.outputs.bundle_id }}
+          executable: ${{ steps.crawlapp.outputs.executable }}
+          login-user: ${{ secrets.TEST_LOGIN_USER || secrets.SUKAVINA_TEST_EMPLOYEE_CODE }}
+          login-password: ${{ secrets.TEST_LOGIN_PASSWORD || secrets.SUKAVINA_TEST_PASSWORD }}
+          minutes: ${{ needs.plan.outputs.crawl_minutes }}
+          tabs: ${{ needs.plan.outputs.tabs }}
+          variants: ${{ needs.plan.outputs.variants }}
+          no-login: ${{ needs.plan.outputs.no_login }}
+          # Labels of this app that look harmless but change data (asked once, .github/ios-autotest.json).
+          forbidden: ${{ needs.plan.outputs.forbidden }}
+
+  # ============================================================
+  # AUTO RE-RUN WHEN GITHUB HAD NO MAC (built in, no extra file)
+  # GitHub's Mac pool sometimes runs out: a job then fails with "The job
+  # was not acquired by Runner" without running a single step, which says
+  # nothing about the app and uploads nothing. no-runner-check sees that at
+  # the end of the run and starts this same workflow (repository_dispatch);
+  # that copy only runs rerun-failed-jobs, which waits for this run to end
+  # and then does "Re-run failed jobs" on it (jobs that passed keep their
+  # result). At most 3 re-runs. Real failures are never re-run.
+  # ============================================================
+  no-runner-check:
+    name: Check for jobs GitHub found no Mac for
+    needs: [plan, app, launch-ios16, walk]
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && contains(needs.*.result, 'failure') && github.run_attempt <= 3 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: write   # repository_dispatch starts the re-run
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start a re-run if a job got no runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$GITHUB_REPOSITORY"
+          NO_RUNNER=""
+          for JOB in $(gh api --paginate "repos/$REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .id'); do
+            MESSAGES="$(gh api "repos/$REPO/check-runs/$JOB/annotations" --jq '.[].message' || true)"
+            if [[ "$MESSAGES" == *"not acquired by Runner"* ]]; then
+              NO_RUNNER="$NO_RUNNER, $(gh api "repos/$REPO/actions/jobs/$JOB" --jq .name)"
+            fi
+          done
+          NO_RUNNER="${NO_RUNNER#, }"
+          if [ -z "$NO_RUNNER" ]; then
+            echo "Every failed job got a runner: a real failure, not re-run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api "repos/$REPO/dispatches" -f event_type=ios-ui-crash-walk-retry -f "client_payload[retry_of]=$GITHUB_RUN_ID"
+          echo "GitHub found no Mac for: $NO_RUNNER. Re-run $GITHUB_RUN_ATTEMPT of 3 starts in a few minutes (failed jobs only)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rerun-failed-jobs:
+    name: Re-run run ${{ github.event.client_payload.retry_of }} (GitHub had no Mac)
+    if: ${{ github.event_name == 'repository_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.client_payload.retry_of }}
+    steps:
+      - name: Wait for the run to end, then re-run its failed jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$GITHUB_REPOSITORY"
+          while [ "$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .status)" != "completed" ]; do sleep 30; done
+          ATTEMPT="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
+          # Give GitHub's Mac pool a few minutes before asking again.
+          sleep $(( 180 * ATTEMPT ))
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"
+          echo "Started re-run $ATTEMPT of 3 for run $RUN_ID (failed jobs only): https://github.com/$REPO/actions/runs/$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"

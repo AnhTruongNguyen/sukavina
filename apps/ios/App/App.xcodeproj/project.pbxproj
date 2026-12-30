@@ -1,0 +1,1045 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C10000000000000000000002 /* CrashWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000001 /* CrashWalkTests.swift */; };
+		C10000000000000000000012 /* OnlineMeetingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000011 /* OnlineMeetingTests.swift */; };
+		FC0000000000000000000320 /* Shared/RealtimeEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000310 /* Shared/RealtimeEvent.swift */; };
+		FC0000000000000000000220 /* Shared/RequestReasonPrefill.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000210 /* Shared/RequestReasonPrefill.swift */; };
+		FC0000000000000000000620 /* Shared/AccessTokenTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000610 /* Shared/AccessTokenTiming.swift */; };
+		FC0000000000000000000640 /* Shared/AccountDocumentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000630 /* Shared/AccountDocumentStore.swift */; };
+		FC0000000000000000000660 /* Shared/WidgetTokenKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000650 /* Shared/WidgetTokenKeychain.swift */; };
+		FC0000000000000000000670 /* Shared/WidgetTokenKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000650 /* Shared/WidgetTokenKeychain.swift */; };
+		FC0000000000000000000520 /* Shared/MeetingBookingTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000510 /* Shared/MeetingBookingTime.swift */; };
+		FC0000000000000000000A20 /* Shared/MeetingRoomAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000A10 /* Shared/MeetingRoomAvailability.swift */; };
+		FC0000000000000000000B20 /* Shared/MeetingSharedRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000B10 /* Shared/MeetingSharedRules.swift */; };
+		FC0000000000000000000C20 /* Shared/RequestFormRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000C10 /* Shared/RequestFormRules.swift */; };
+		FC0000000000000000000D20 /* Shared/MeetingMinutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000D10 /* Shared/MeetingMinutes.swift */; };
+		FC0000000000000000000720 /* Shared/AttendanceMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000710 /* Shared/AttendanceMetrics.swift */; };
+		FC0000000000000000000820 /* Shared/SukavinaServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000810 /* Shared/SukavinaServer.swift */; };
+		FC0000000000000000000830 /* Shared/SukavinaServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000810 /* Shared/SukavinaServer.swift */; };
+		FC0000000000000000000920 /* Shared/PasswordPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000910 /* Shared/PasswordPolicy.swift */; };
+		FC0000000000000000000420 /* Shared/ReadableColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000410 /* Shared/ReadableColor.swift */; };
+		FC0000000000000000000120 /* Shared/MeetingBookingDeduplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000110 /* Shared/MeetingBookingDeduplication.swift */; };
+		FB0000000000000000000820 /* MeetingRoomsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000810 /* MeetingRoomsView.swift */; };
+		FB0000000000000000000720 /* MeetingScheduleTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000710 /* MeetingScheduleTimeline.swift */; };
+		FB0000000000000000000620 /* MeetingBookingDetailViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000610 /* MeetingBookingDetailViews.swift */; };
+		FB0000000000000000000520 /* MeetingBookingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000510 /* MeetingBookingSheet.swift */; };
+		FB0000000000000000000420 /* TodayMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000410 /* TodayMenuView.swift */; };
+		FB0000000000000000000320 /* AiAssistantViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000310 /* AiAssistantViews.swift */; };
+		FB0000000000000000000220 /* AttendanceStatementViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000210 /* AttendanceStatementViews.swift */; };
+		FB0000000000000000000120 /* AttendanceHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000110 /* AttendanceHistoryView.swift */; };
+		FA0000000000000000000120 /* VietnamTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000110 /* VietnamTime.swift */; };
+		FA0000000000000000000130 /* VietnamTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000110 /* VietnamTime.swift */; };
+		D40000000000000000000001 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000101 /* DesignSystem.swift */; };
+		D40000000000000000000002 /* Networking.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000102 /* Networking.swift */; };
+		D40000000000000000000003 /* PortalModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000103 /* PortalModels.swift */; };
+		D40000000000000000000004 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000104 /* SessionStore.swift */; };
+		D40000000000000000000005 /* AuthenticationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000105 /* AuthenticationViews.swift */; };
+		D40000000000000000000006 /* MealViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000106 /* MealViews.swift */; };
+		D40000000000000000000007 /* EmployeeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000107 /* EmployeeViews.swift */; };
+		E17000000000000000000001 /* LegacyMeetingRoomsUIKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = E17000000000000000000101 /* LegacyMeetingRoomsUIKit.swift */; };
+		F1A000000000000000000001 /* OnlineMeeting.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000101 /* OnlineMeeting.swift */; };
+		F1A000000000000000000003 /* MeetingMinutesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000102 /* MeetingMinutesViews.swift */; };
+		F1A000000000000000000002 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = F1A000000000000000000301 /* LiveKit */; };
+		D40000000000000000000008 /* RequestViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000108 /* RequestViews.swift */; };
+		D40000000000000000000009 /* NotificationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000109 /* NotificationViews.swift */; };
+		D4000000000000000000000A /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000010A /* ProfileViews.swift */; };
+		D4000000000000000000000B /* AppPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000010B /* AppPreviews.swift */; };
+		D60000000000000000000001 /* MeetingLiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000000000000000000101 /* MeetingLiveActivityAttributes.swift */; };
+		D60000000000000000000002 /* MeetingLiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000000000000000000102 /* MeetingLiveActivityManager.swift */; };
+		D80000000000000000000001 /* MeetingLiveActivityStartRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80000000000000000000101 /* MeetingLiveActivityStartRegistration.swift */; };
+		D60000000000000000000003 /* MeetingLiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000000000000000000101 /* MeetingLiveActivityAttributes.swift */; };
+		D70000000000000000000001 /* MeetingLiveActivityActionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70000000000000000000101 /* MeetingLiveActivityActionIntent.swift */; };
+		D70000000000000000000002 /* MeetingLiveActivityActionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70000000000000000000101 /* MeetingLiveActivityActionIntent.swift */; };
+		D70000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
+		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
+		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
+		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
+		A10000000000000000000001 /* AttendanceWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* AttendanceWidget.swift */; };
+		A10000000000000000000003 /* AttendanceWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* AttendanceWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F2B000000000000000000001 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2B000000000000000000101 /* SampleHandler.swift */; };
+		F2B000000000000000000002 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = F2B000000000000000000302 /* LiveKit */; };
+		F2B000000000000000000003 /* BroadcastUpload.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = F2B000000000000000000004 /* BroadcastUpload.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000010 /* App PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000011 /* App PrivacyInfo.xcprivacy */; };
+		F8E10000000000000000000E /* celebration_birthday.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = F7E10000000000000000000E /* celebration_birthday.mp3 */; };
+		F8E20000000000000000000E /* celebration_christmas.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = F7E20000000000000000000E /* celebration_christmas.mp3 */; };
+		F8E30000000000000000000E /* celebration_newyear.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = F7E30000000000000000000E /* celebration_newyear.mp3 */; };
+		F8E40000000000000000000E /* celebration_tet.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = F7E40000000000000000000E /* celebration_tet.mp3 */; };
+		F8E50000000000000000000E /* lixi_envelope.png in Resources */ = {isa = PBXBuildFile; fileRef = F7E50000000000000000000E /* lixi_envelope.png */; };
+		F8E60000000000000000000E /* lantern_chuc.png in Resources */ = {isa = PBXBuildFile; fileRef = F7E60000000000000000000E /* lantern_chuc.png */; };
+		F8E70000000000000000000E /* lantern_mung.png in Resources */ = {isa = PBXBuildFile; fileRef = F7E70000000000000000000E /* lantern_mung.png */; };
+		F8E80000000000000000000E /* lantern_nam.png in Resources */ = {isa = PBXBuildFile; fileRef = F7E80000000000000000000E /* lantern_nam.png */; };
+		F8E90000000000000000000E /* lantern_moi.png in Resources */ = {isa = PBXBuildFile; fileRef = F7E90000000000000000000E /* lantern_moi.png */; };
+		F8EA0000000000000000000E /* van_su_nhu_y.png in Resources */ = {isa = PBXBuildFile; fileRef = F7EA0000000000000000000E /* van_su_nhu_y.png */; };
+		F8EB0000000000000000000E /* line_christmas.png in Resources */ = {isa = PBXBuildFile; fileRef = F7EB0000000000000000000E /* line_christmas.png */; };
+		F8EC0000000000000000000E /* line_birthday.png in Resources */ = {isa = PBXBuildFile; fileRef = F7EC0000000000000000000E /* line_birthday.png */; };
+		F8ED0000000000000000000E /* van_su_nhu_y_dark.png in Resources */ = {isa = PBXBuildFile; fileRef = F7ED0000000000000000000E /* van_su_nhu_y_dark.png */; };
+		B20000000000000000000012 /* Widget PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000013 /* Widget PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000000000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = App;
+		};
+		A10000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000006;
+			remoteInfo = AttendanceWidget;
+		};
+		F2B000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F2B000000000000000000006;
+			remoteInfo = BroadcastUpload;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000007 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000003 /* AttendanceWidget.appex in Embed App Extensions */,
+				F2B000000000000000000003 /* BroadcastUpload.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		D50000000000000000000001 /* Verify legacy iOS compatibility */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Verify legacy iOS compatibility";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "app_binary=\"${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}\"\nif [ \"${CONFIGURATION}\" = \"Release\" ] && /usr/bin/otool -L \"${app_binary}\" | /usr/bin/grep -q \"SwiftUICore.framework\"; then\n  # Xcode 26 autolinks SwiftUICore for SwiftUI. It is safe for iOS 17 only\n  # when the Mach-O load command is weak; a strong load crashes before launch.\n  if ! /usr/bin/otool -l \"${app_binary}\" | /usr/bin/awk '\n    $1 == \"cmd\" && $2 == \"LC_LOAD_WEAK_DYLIB\" { weak = 1; next }\n    $1 == \"cmd\" { weak = 0 }\n    weak && $1 == \"name\" && $2 ~ /SwiftUICore\\.framework/ { found = 1; exit }\n    END { exit(found ? 0 : 1) }\n  '; then\n    echo \"error: App strongly links SwiftUICore.framework, which cannot launch on iOS 17.\"\n    exit 1\n  fi\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXFileReference section */
+		C10000000000000000000001 /* CrashWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashWalkTests.swift; sourceTree = "<group>"; };
+		C10000000000000000000011 /* OnlineMeetingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineMeetingTests.swift; sourceTree = "<group>"; };
+		C10000000000000000000003 /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FC0000000000000000000310 /* Shared/RealtimeEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/RealtimeEvent.swift; sourceTree = "<group>"; };
+		FC0000000000000000000210 /* Shared/RequestReasonPrefill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/RequestReasonPrefill.swift; sourceTree = "<group>"; };
+		FC0000000000000000000610 /* Shared/AccessTokenTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AccessTokenTiming.swift; sourceTree = "<group>"; };
+		FC0000000000000000000630 /* Shared/AccountDocumentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AccountDocumentStore.swift; sourceTree = "<group>"; };
+		FC0000000000000000000650 /* Shared/WidgetTokenKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/WidgetTokenKeychain.swift; sourceTree = "<group>"; };
+		FC0000000000000000000510 /* Shared/MeetingBookingTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/MeetingBookingTime.swift; sourceTree = "<group>"; };
+		FC0000000000000000000A10 /* Shared/MeetingRoomAvailability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/MeetingRoomAvailability.swift; sourceTree = "<group>"; };
+		FC0000000000000000000B10 /* Shared/MeetingSharedRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/MeetingSharedRules.swift; sourceTree = "<group>"; };
+		FC0000000000000000000C10 /* Shared/RequestFormRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/RequestFormRules.swift; sourceTree = "<group>"; };
+		FC0000000000000000000D10 /* Shared/MeetingMinutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/MeetingMinutes.swift; sourceTree = "<group>"; };
+		FC0000000000000000000710 /* Shared/AttendanceMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AttendanceMetrics.swift; sourceTree = "<group>"; };
+		FC0000000000000000000810 /* Shared/SukavinaServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SukavinaServer.swift; sourceTree = "<group>"; };
+		FC0000000000000000000910 /* Shared/PasswordPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/PasswordPolicy.swift; sourceTree = "<group>"; };
+		FC0000000000000000000410 /* Shared/ReadableColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/ReadableColor.swift; sourceTree = "<group>"; };
+		FC0000000000000000000110 /* Shared/MeetingBookingDeduplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/MeetingBookingDeduplication.swift; sourceTree = "<group>"; };
+		FB0000000000000000000810 /* MeetingRoomsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingRoomsView.swift; sourceTree = "<group>"; };
+		FB0000000000000000000710 /* MeetingScheduleTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingScheduleTimeline.swift; sourceTree = "<group>"; };
+		FB0000000000000000000610 /* MeetingBookingDetailViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingBookingDetailViews.swift; sourceTree = "<group>"; };
+		FB0000000000000000000510 /* MeetingBookingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingBookingSheet.swift; sourceTree = "<group>"; };
+		FB0000000000000000000410 /* TodayMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayMenuView.swift; sourceTree = "<group>"; };
+		FB0000000000000000000310 /* AiAssistantViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiAssistantViews.swift; sourceTree = "<group>"; };
+		FB0000000000000000000210 /* AttendanceStatementViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceStatementViews.swift; sourceTree = "<group>"; };
+		FB0000000000000000000110 /* AttendanceHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceHistoryView.swift; sourceTree = "<group>"; };
+		FA0000000000000000000110 /* VietnamTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/VietnamTime.swift; sourceTree = "<group>"; };
+		D40000000000000000000101 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		D40000000000000000000102 /* Networking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Networking.swift; sourceTree = "<group>"; };
+		D40000000000000000000103 /* PortalModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalModels.swift; sourceTree = "<group>"; };
+		D40000000000000000000104 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
+		D40000000000000000000105 /* AuthenticationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticationViews.swift; sourceTree = "<group>"; };
+		D40000000000000000000106 /* MealViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealViews.swift; sourceTree = "<group>"; };
+		D40000000000000000000107 /* EmployeeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmployeeViews.swift; sourceTree = "<group>"; };
+		E17000000000000000000101 /* LegacyMeetingRoomsUIKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyMeetingRoomsUIKit.swift; sourceTree = "<group>"; };
+		F1A000000000000000000101 /* OnlineMeeting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineMeeting.swift; sourceTree = "<group>"; };
+		F1A000000000000000000102 /* MeetingMinutesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingMinutesViews.swift; sourceTree = "<group>"; };
+		D40000000000000000000108 /* RequestViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestViews.swift; sourceTree = "<group>"; };
+		D40000000000000000000109 /* NotificationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationViews.swift; sourceTree = "<group>"; };
+		D4000000000000000000010A /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
+		D4000000000000000000010B /* AppPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreviews.swift; sourceTree = "<group>"; };
+		D60000000000000000000101 /* MeetingLiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingLiveActivityAttributes.swift; sourceTree = "<group>"; };
+		D60000000000000000000102 /* MeetingLiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingLiveActivityManager.swift; sourceTree = "<group>"; };
+		D80000000000000000000101 /* MeetingLiveActivityStartRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingLiveActivityStartRegistration.swift; sourceTree = "<group>"; };
+		D70000000000000000000101 /* MeetingLiveActivityActionIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingLiveActivityActionIntent.swift; sourceTree = "<group>"; };
+		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		A10000000000000000000002 /* AttendanceWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidget.swift; sourceTree = "<group>"; };
+		A10000000000000000000004 /* AttendanceWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AttendanceWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F2B000000000000000000004 /* BroadcastUpload.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BroadcastUpload.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F2B000000000000000000101 /* SampleHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
+		F2B000000000000000000008 /* Broadcast Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Broadcast Info.plist"; path = Info.plist; sourceTree = "<group>"; };
+		F2B000000000000000000009 /* BroadcastUpload.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BroadcastUpload.entitlements; sourceTree = "<group>"; };
+		A10000000000000000000008 /* Widget Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000009 /* AttendanceWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AttendanceWidget.entitlements; sourceTree = "<group>"; };
+		A1000000000000000000000A /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		B20000000000000000000011 /* App PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F7E10000000000000000000E /* celebration_birthday.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = celebration_birthday.mp3; sourceTree = "<group>"; };
+		F7E20000000000000000000E /* celebration_christmas.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = celebration_christmas.mp3; sourceTree = "<group>"; };
+		F7E30000000000000000000E /* celebration_newyear.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = celebration_newyear.mp3; sourceTree = "<group>"; };
+		F7E40000000000000000000E /* celebration_tet.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = celebration_tet.mp3; sourceTree = "<group>"; };
+		F7E50000000000000000000E /* lixi_envelope.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = lixi_envelope.png; sourceTree = "<group>"; };
+		F7E60000000000000000000E /* lantern_chuc.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = lantern_chuc.png; sourceTree = "<group>"; };
+		F7E70000000000000000000E /* lantern_mung.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = lantern_mung.png; sourceTree = "<group>"; };
+		F7E80000000000000000000E /* lantern_nam.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = lantern_nam.png; sourceTree = "<group>"; };
+		F7E90000000000000000000E /* lantern_moi.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = lantern_moi.png; sourceTree = "<group>"; };
+		F7EA0000000000000000000E /* van_su_nhu_y.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = van_su_nhu_y.png; sourceTree = "<group>"; };
+		F7EB0000000000000000000E /* line_christmas.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = line_christmas.png; sourceTree = "<group>"; };
+		F7EC0000000000000000000E /* line_birthday.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = line_birthday.png; sourceTree = "<group>"; };
+		F7ED0000000000000000000E /* van_su_nhu_y_dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = van_su_nhu_y_dark.png; sourceTree = "<group>"; };
+		B20000000000000000000013 /* Widget PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C10000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		504EC3011FED79650016851F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F1A000000000000000000002 /* LiveKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F2B00000000000000000000B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2B000000000000000000002 /* LiveKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000000B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C10000000000000000000004 /* AppUITests */ = {
+			isa = PBXGroup;
+			children = (
+				C10000000000000000000001 /* CrashWalkTests.swift */,
+				C10000000000000000000011 /* OnlineMeetingTests.swift */,
+			);
+			path = AppUITests;
+			sourceTree = "<group>";
+		};
+		504EC2FB1FED79650016851F = {
+			isa = PBXGroup;
+			children = (
+				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
+				504EC3061FED79650016851F /* App */,
+				A1000000000000000000000C /* AttendanceWidget */,
+				F2B00000000000000000000C /* BroadcastUpload */,
+				C10000000000000000000004 /* AppUITests */,
+				504EC3051FED79650016851F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		504EC3051FED79650016851F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				504EC3041FED79650016851F /* App.app */,
+				A10000000000000000000004 /* AttendanceWidget.appex */,
+				F2B000000000000000000004 /* BroadcastUpload.appex */,
+				C10000000000000000000003 /* AppUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		504EC3061FED79650016851F /* App */ = {
+			isa = PBXGroup;
+			children = (
+				504EC3071FED79650016851F /* AppDelegate.swift */,
+				D40000000000000000000101 /* DesignSystem.swift */,
+				D40000000000000000000102 /* Networking.swift */,
+				D40000000000000000000103 /* PortalModels.swift */,
+				D40000000000000000000104 /* SessionStore.swift */,
+				D40000000000000000000105 /* AuthenticationViews.swift */,
+				D40000000000000000000106 /* MealViews.swift */,
+				D40000000000000000000107 /* EmployeeViews.swift */,
+				FC0000000000000000000310 /* Shared/RealtimeEvent.swift */,
+				FC0000000000000000000210 /* Shared/RequestReasonPrefill.swift */,
+				FC0000000000000000000610 /* Shared/AccessTokenTiming.swift */,
+				FC0000000000000000000630 /* Shared/AccountDocumentStore.swift */,
+				FC0000000000000000000650 /* Shared/WidgetTokenKeychain.swift */,
+				FC0000000000000000000510 /* Shared/MeetingBookingTime.swift */,
+				FC0000000000000000000A10 /* Shared/MeetingRoomAvailability.swift */,
+				FC0000000000000000000B10 /* Shared/MeetingSharedRules.swift */,
+				FC0000000000000000000C10 /* Shared/RequestFormRules.swift */,
+				FC0000000000000000000D10 /* Shared/MeetingMinutes.swift */,
+				FC0000000000000000000710 /* Shared/AttendanceMetrics.swift */,
+				FC0000000000000000000810 /* Shared/SukavinaServer.swift */,
+				FC0000000000000000000910 /* Shared/PasswordPolicy.swift */,
+				FC0000000000000000000410 /* Shared/ReadableColor.swift */,
+				FC0000000000000000000110 /* Shared/MeetingBookingDeduplication.swift */,
+				FB0000000000000000000810 /* MeetingRoomsView.swift */,
+				FB0000000000000000000710 /* MeetingScheduleTimeline.swift */,
+				FB0000000000000000000610 /* MeetingBookingDetailViews.swift */,
+				FB0000000000000000000510 /* MeetingBookingSheet.swift */,
+				FB0000000000000000000410 /* TodayMenuView.swift */,
+				FB0000000000000000000310 /* AiAssistantViews.swift */,
+				FB0000000000000000000210 /* AttendanceStatementViews.swift */,
+				FB0000000000000000000110 /* AttendanceHistoryView.swift */,
+				FA0000000000000000000110 /* VietnamTime.swift */,
+				E17000000000000000000101 /* LegacyMeetingRoomsUIKit.swift */,
+				F1A000000000000000000101 /* OnlineMeeting.swift */,
+				F1A000000000000000000102 /* MeetingMinutesViews.swift */,
+				D40000000000000000000108 /* RequestViews.swift */,
+				D40000000000000000000109 /* NotificationViews.swift */,
+				D4000000000000000000010A /* ProfileViews.swift */,
+				D4000000000000000000010B /* AppPreviews.swift */,
+				D60000000000000000000101 /* MeetingLiveActivityAttributes.swift */,
+				D60000000000000000000102 /* MeetingLiveActivityManager.swift */,
+				D80000000000000000000101 /* MeetingLiveActivityStartRegistration.swift */,
+				D70000000000000000000101 /* MeetingLiveActivityActionIntent.swift */,
+				504EC30E1FED79650016851F /* Assets.xcassets */,
+				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
+				504EC3131FED79650016851F /* Info.plist */,
+				A1000000000000000000000A /* App.entitlements */,
+				B20000000000000000000011 /* App PrivacyInfo.xcprivacy */,
+				F7E10000000000000000000E /* celebration_birthday.mp3 */,
+				F7E20000000000000000000E /* celebration_christmas.mp3 */,
+				F7E30000000000000000000E /* celebration_newyear.mp3 */,
+				F7E40000000000000000000E /* celebration_tet.mp3 */,
+				F7E50000000000000000000E /* lixi_envelope.png */,
+				F7E60000000000000000000E /* lantern_chuc.png */,
+				F7E70000000000000000000E /* lantern_mung.png */,
+				F7E80000000000000000000E /* lantern_nam.png */,
+				F7E90000000000000000000E /* lantern_moi.png */,
+				F7EA0000000000000000000E /* van_su_nhu_y.png */,
+				F7EB0000000000000000000E /* line_christmas.png */,
+				F7EC0000000000000000000E /* line_birthday.png */,
+				F7ED0000000000000000000E /* van_su_nhu_y_dark.png */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F2B00000000000000000000C /* BroadcastUpload */ = {
+			isa = PBXGroup;
+			children = (
+				F2B000000000000000000101 /* SampleHandler.swift */,
+				F2B000000000000000000008 /* Broadcast Info.plist */,
+				F2B000000000000000000009 /* BroadcastUpload.entitlements */,
+			);
+			path = BroadcastUpload;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000000C /* AttendanceWidget */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000002 /* AttendanceWidget.swift */,
+				A10000000000000000000008 /* Widget Info.plist */,
+				A10000000000000000000009 /* AttendanceWidget.entitlements */,
+				B20000000000000000000013 /* Widget PrivacyInfo.xcprivacy */,
+			);
+			path = AttendanceWidget;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C10000000000000000000007 /* AppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C1000000000000000000000A /* Build configuration list for PBXNativeTarget "AppUITests" */;
+			buildPhases = (
+				C10000000000000000000005 /* Sources */,
+				C10000000000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C10000000000000000000009 /* PBXTargetDependency */,
+			);
+			name = AppUITests;
+			productName = AppUITests;
+			productReference = C10000000000000000000003 /* AppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		504EC3031FED79650016851F /* App */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
+			buildPhases = (
+				504EC3001FED79650016851F /* Sources */,
+				504EC3011FED79650016851F /* Frameworks */,
+				504EC3021FED79650016851F /* Resources */,
+				A10000000000000000000007 /* Embed App Extensions */,
+				D50000000000000000000001 /* Verify legacy iOS compatibility */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1000000000000000000000D /* PBXTargetDependency */,
+				F2B00000000000000000000D /* PBXTargetDependency */,
+			);
+			name = App;
+			packageProductDependencies = (
+				F1A000000000000000000301 /* LiveKit */,
+			);
+			productName = App;
+			productReference = 504EC3041FED79650016851F /* App.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F2B000000000000000000006 /* BroadcastUpload */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F2B00000000000000000000E /* Build configuration list for PBXNativeTarget "BroadcastUpload" */;
+			buildPhases = (
+				F2B00000000000000000000F /* Sources */,
+				F2B00000000000000000000B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BroadcastUpload;
+			packageProductDependencies = (
+				F2B000000000000000000302 /* LiveKit */,
+			);
+			productName = BroadcastUpload;
+			productReference = F2B000000000000000000004 /* BroadcastUpload.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A10000000000000000000006 /* AttendanceWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000000E /* Build configuration list for PBXNativeTarget "AttendanceWidget" */;
+			buildPhases = (
+				A1000000000000000000000F /* Sources */,
+				A1000000000000000000000B /* Frameworks */,
+				B20000000000000000000014 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AttendanceWidget;
+			packageProductDependencies = (
+			);
+			productName = AttendanceWidget;
+			productReference = A10000000000000000000004 /* AttendanceWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		504EC2FC1FED79650016851F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 0920;
+				LastUpgradeCheck = 0920;
+				TargetAttributes = {
+					504EC3031FED79650016851F = {
+						CreatedOnToolsVersion = 9.2;
+						LastSwiftMigration = 1100;
+						ProvisioningStyle = Automatic;
+					};
+					A10000000000000000000006 = {
+						CreatedOnToolsVersion = 16.0;
+						ProvisioningStyle = Automatic;
+					};
+					C10000000000000000000007 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 504EC3031FED79650016851F;
+					};
+				};
+			};
+			buildConfigurationList = 504EC2FF1FED79650016851F /* Build configuration list for PBXProject "App" */;
+			compatibilityVersion = "Xcode 8.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 504EC2FB1FED79650016851F;
+			packageReferences = (
+				F1A000000000000000000201 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
+			);
+			productRefGroup = 504EC3051FED79650016851F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				504EC3031FED79650016851F /* App */,
+				A10000000000000000000006 /* AttendanceWidget */,
+				F2B000000000000000000006 /* BroadcastUpload */,
+				C10000000000000000000007 /* AppUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		504EC3021FED79650016851F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
+				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
+				B20000000000000000000010 /* App PrivacyInfo.xcprivacy in Resources */,
+				F8E10000000000000000000E /* celebration_birthday.mp3 in Resources */,
+				F8E20000000000000000000E /* celebration_christmas.mp3 in Resources */,
+				F8E30000000000000000000E /* celebration_newyear.mp3 in Resources */,
+				F8E40000000000000000000E /* celebration_tet.mp3 in Resources */,
+				F8E50000000000000000000E /* lixi_envelope.png in Resources */,
+				F8E60000000000000000000E /* lantern_chuc.png in Resources */,
+				F8E70000000000000000000E /* lantern_mung.png in Resources */,
+				F8E80000000000000000000E /* lantern_nam.png in Resources */,
+				F8E90000000000000000000E /* lantern_moi.png in Resources */,
+				F8EA0000000000000000000E /* van_su_nhu_y.png in Resources */,
+				F8EB0000000000000000000E /* line_christmas.png in Resources */,
+				F8EC0000000000000000000E /* line_birthday.png in Resources */,
+				F8ED0000000000000000000E /* van_su_nhu_y_dark.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000000000000000000014 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000000000000000000012 /* Widget PrivacyInfo.xcprivacy in Resources */,
+				D70000000000000000000003 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C10000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000000000000000002 /* CrashWalkTests.swift in Sources */,
+				C10000000000000000000012 /* OnlineMeetingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		504EC3001FED79650016851F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				D40000000000000000000001 /* DesignSystem.swift in Sources */,
+				D40000000000000000000002 /* Networking.swift in Sources */,
+				D40000000000000000000003 /* PortalModels.swift in Sources */,
+				D40000000000000000000004 /* SessionStore.swift in Sources */,
+				D40000000000000000000005 /* AuthenticationViews.swift in Sources */,
+				D40000000000000000000006 /* MealViews.swift in Sources */,
+				D40000000000000000000007 /* EmployeeViews.swift in Sources */,
+				FC0000000000000000000320 /* Shared/RealtimeEvent.swift in Sources */,
+				FC0000000000000000000220 /* Shared/RequestReasonPrefill.swift in Sources */,
+				FC0000000000000000000620 /* Shared/AccessTokenTiming.swift in Sources */,
+				FC0000000000000000000640 /* Shared/AccountDocumentStore.swift in Sources */,
+				FC0000000000000000000660 /* Shared/WidgetTokenKeychain.swift in Sources */,
+				FC0000000000000000000520 /* Shared/MeetingBookingTime.swift in Sources */,
+				FC0000000000000000000A20 /* Shared/MeetingRoomAvailability.swift in Sources */,
+				FC0000000000000000000B20 /* Shared/MeetingSharedRules.swift in Sources */,
+				FC0000000000000000000C20 /* Shared/RequestFormRules.swift in Sources */,
+				FC0000000000000000000D20 /* Shared/MeetingMinutes.swift in Sources */,
+				FC0000000000000000000720 /* Shared/AttendanceMetrics.swift in Sources */,
+				FC0000000000000000000820 /* Shared/SukavinaServer.swift in Sources */,
+				FC0000000000000000000920 /* Shared/PasswordPolicy.swift in Sources */,
+				FC0000000000000000000420 /* Shared/ReadableColor.swift in Sources */,
+				FC0000000000000000000120 /* Shared/MeetingBookingDeduplication.swift in Sources */,
+				FB0000000000000000000820 /* MeetingRoomsView.swift in Sources */,
+				FB0000000000000000000720 /* MeetingScheduleTimeline.swift in Sources */,
+				FB0000000000000000000620 /* MeetingBookingDetailViews.swift in Sources */,
+				FB0000000000000000000520 /* MeetingBookingSheet.swift in Sources */,
+				FB0000000000000000000420 /* TodayMenuView.swift in Sources */,
+				FB0000000000000000000320 /* AiAssistantViews.swift in Sources */,
+				FB0000000000000000000220 /* AttendanceStatementViews.swift in Sources */,
+				FB0000000000000000000120 /* AttendanceHistoryView.swift in Sources */,
+				FA0000000000000000000120 /* VietnamTime.swift in Sources */,
+				E17000000000000000000001 /* LegacyMeetingRoomsUIKit.swift in Sources */,
+				F1A000000000000000000001 /* OnlineMeeting.swift in Sources */,
+				F1A000000000000000000003 /* MeetingMinutesViews.swift in Sources */,
+				D40000000000000000000008 /* RequestViews.swift in Sources */,
+				D40000000000000000000009 /* NotificationViews.swift in Sources */,
+				D4000000000000000000000A /* ProfileViews.swift in Sources */,
+				D4000000000000000000000B /* AppPreviews.swift in Sources */,
+				D60000000000000000000001 /* MeetingLiveActivityAttributes.swift in Sources */,
+				D60000000000000000000002 /* MeetingLiveActivityManager.swift in Sources */,
+				D80000000000000000000001 /* MeetingLiveActivityStartRegistration.swift in Sources */,
+				D70000000000000000000001 /* MeetingLiveActivityActionIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F2B00000000000000000000F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2B000000000000000000001 /* SampleHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000000F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* AttendanceWidget.swift in Sources */,
+				FA0000000000000000000130 /* VietnamTime.swift in Sources */,
+				FC0000000000000000000670 /* Shared/WidgetTokenKeychain.swift in Sources */,
+				FC0000000000000000000830 /* Shared/SukavinaServer.swift in Sources */,
+				D60000000000000000000003 /* MeetingLiveActivityAttributes.swift in Sources */,
+				D70000000000000000000002 /* MeetingLiveActivityActionIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C10000000000000000000009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 504EC3031FED79650016851F /* App */;
+			targetProxy = C10000000000000000000008 /* PBXContainerItemProxy */;
+		};
+		A1000000000000000000000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000006 /* AttendanceWidget */;
+			targetProxy = A10000000000000000000005 /* PBXContainerItemProxy */;
+		};
+		F2B00000000000000000000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F2B000000000000000000006 /* BroadcastUpload */;
+			targetProxy = F2B000000000000000000005 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		504EC3101FED79650016851F /* LaunchScreen.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				504EC3111FED79650016851F /* Base */,
+			);
+			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		C1000000000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user.AppUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = App;
+			};
+			name = Debug;
+		};
+		C1000000000000000000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user.AppUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = App;
+			};
+			name = Release;
+		};
+		504EC3141FED79650016851F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		504EC3151FED79650016851F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		504EC3171FED79650016851F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
+			buildSettings = {
+				APS_ENVIRONMENT = development;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				OTHER_LDFLAGS = "$(inherited) $(SUKAVINA_SWIFTUICORE_LDFLAGS_$(XCODE_VERSION_MAJOR))";
+				SUKAVINA_SWIFTUICORE_LDFLAGS_1600 = "-weak_framework SwiftUICore";
+				SUKAVINA_SWIFTUICORE_LDFLAGS_2600 = "-weak_framework SwiftUICore";
+				OTHER_SWIFT_FLAGS = "$(inherited) \"-DDEBUG\"";
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				// Keep Xcode 26 generated async metadata compatible with iOS 17.
+				SWIFT_APPROACHABLE_CONCURRENCY = NO;
+				SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT = NO;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		504EC3181FED79650016851F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APS_ENVIRONMENT = production;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TZWRHJ9UYN;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				OTHER_LDFLAGS = "$(inherited) $(SUKAVINA_SWIFTUICORE_LDFLAGS_$(XCODE_VERSION_MAJOR))";
+				SUKAVINA_SWIFTUICORE_LDFLAGS_1600 = "-weak_framework SwiftUICore";
+				SUKAVINA_SWIFTUICORE_LDFLAGS_2600 = "-weak_framework SwiftUICore";
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "Sukavina App Store 2026";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				// Keep Xcode 26 generated async metadata compatible with iOS 17.
+				SWIFT_APPROACHABLE_CONCURRENCY = NO;
+				SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT = NO;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A10000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AttendanceWidget/AttendanceWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AttendanceWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user.AttendanceWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AttendanceWidget/AttendanceWidget.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TZWRHJ9UYN;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AttendanceWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user.AttendanceWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "Sukavina Widget App Store 2026";
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		F2B000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BroadcastUpload/BroadcastUpload.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastUpload/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user.broadcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		F2B000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BroadcastUpload/BroadcastUpload.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TZWRHJ9UYN;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastUpload/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sukavinagroup.user.broadcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "Sukavina Broadcast App Store 2026";
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C1000000000000000000000A /* Build configuration list for PBXNativeTarget "AppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C1000000000000000000000B /* Debug */,
+				C1000000000000000000000C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		504EC2FF1FED79650016851F /* Build configuration list for PBXProject "App" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				504EC3141FED79650016851F /* Debug */,
+				504EC3151FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				504EC3171FED79650016851F /* Debug */,
+				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000000E /* Build configuration list for PBXNativeTarget "AttendanceWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000010 /* Debug */,
+				A10000000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F2B00000000000000000000E /* Build configuration list for PBXNativeTarget "BroadcastUpload" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F2B000000000000000000010 /* Debug */,
+				F2B000000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		F1A000000000000000000201 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/livekit/client-sdk-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 2.19.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F1A000000000000000000301 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1A000000000000000000201 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
+		};
+		F2B000000000000000000302 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1A000000000000000000201 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+	};
+	rootObject = 504EC2FC1FED79650016851F /* Project object */;
+}

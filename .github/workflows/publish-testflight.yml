@@ -1,0 +1,788 @@
+name: Publish iOS to TestFlight
+run-name: ${{ inputs.retry_of && format('Tự chạy lại lượt {0} (GitHub hết máy Mac)', inputs.retry_of) || format('TestFlight {0} ({1})', inputs.marketing_version, inputs.current_project_version) }}
+
+
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "MARKETING_VERSION - ví dụ: 1.0.0"
+        required: true
+        type: string
+
+      current_project_version:
+        description: "CURRENT_PROJECT_VERSION - ví dụ: 56"
+        required: true
+        type: string
+      retry_of:
+        description: 'Để trống (công cụ tự điền khi chạy lại vì GitHub hết máy Mac)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sukavina-testflight${{ inputs.retry_of && '-retry' || '' }}
+  cancel-in-progress: false
+
+jobs:
+  shared-logic-tests:
+    if: ${{ inputs.retry_of == '' }}
+    name: Shared logic unit tests
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Run shared logic unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # App Store uploads need the iOS 27 SDK (Xcode 27+) from April 2027
+          # (ITMS-90725). Use the newest Xcode 27 on the runner; fail otherwise.
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select --switch "$XCODE_APP/Contents/Developer"; fi
+          xcodebuild -version
+          XCODE_MAJOR="$(xcodebuild -version | awk '/^Xcode /{split($2, v, "."); print v[1]}')"
+          test "${XCODE_MAJOR:-0}" -ge 27 || { echo "error: Xcode 27 or later is required (found ${XCODE_MAJOR:-none})." >&2; ls -d /Applications/Xcode*.app >&2 || true; exit 1; }
+          xcodebuild -showsdks | grep -i 'iphoneos' || true
+          # Shared logic tests: the Swift package next to the Xcode project, when there is one.
+          PKG="$(find . -name Package.swift -not -path '*/.build/*' -not -path '*/node_modules/*' -not -path '*/Pods/*' \
+            -exec sh -c 'd=$(dirname "$1"); ls -d "$d"/*.xcodeproj >/dev/null 2>&1 && [ -d "$d/SharedTests" -o -d "$d/Tests" ] && echo "$d"' _ {} \; | head -n 1)"
+          if [ -n "$PKG" ]; then
+            swift test --package-path "$PKG"
+          else
+            echo "No Swift package with tests next to the Xcode project; skipping."
+          fi
+
+  archive-and-upload:
+    name: Archive and upload TestFlight build
+    # Do not ship a build whose shared logic tests fail.
+    needs: shared-logic-tests
+    runs-on: xcode-27
+    timeout-minutes: 45
+
+    env:
+      MARKETING_VERSION: ${{ inputs.marketing_version }}
+      CURRENT_PROJECT_VERSION: ${{ inputs.current_project_version }}
+
+      # App, extensions and team are detected (project + profiles). Optional overrides:
+      IOS_OVERRIDE_PROJECT: ${{ vars.IOS_PROJECT }}
+      IOS_OVERRIDE_SCHEME: ${{ vars.IOS_SCHEME }}
+      IOS_OVERRIDE_BUNDLE_ID: ${{ vars.IOS_APP_BUNDLE_ID }}
+      IOS_OVERRIDE_TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+
+      IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      # Extension profiles are optional and matched to each extension by bundle ID.
+      IOS_WIDGET_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_APPSTORE_PROFILE_BASE64 }}
+      IOS_BROADCAST_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_BROADCAST_APPSTORE_PROFILE_BASE64 }}
+      # More extensions: base64 profiles separated by spaces or new lines.
+      IOS_EXTRA_PROFILES_BASE64: ${{ secrets.IOS_EXTRA_PROFILES_BASE64 }}
+
+      APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
+
+    steps:
+      # ============================================================
+      # 1. CHECKOUT
+      # ============================================================
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      # ============================================================
+      # 2. VALIDATE MANUAL VERSION / BUILD INPUTS
+      # ============================================================
+      - name: Select Xcode 27
+        shell: bash
+        run: |
+          set -euo pipefail
+          # App Store uploads need the iOS 27 SDK (Xcode 27+) from April 2027
+          # (ITMS-90725). Use the newest Xcode 27 on the runner; fail otherwise.
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select --switch "$XCODE_APP/Contents/Developer"; fi
+          xcodebuild -version
+          XCODE_MAJOR="$(xcodebuild -version | awk '/^Xcode /{split($2, v, "."); print v[1]}')"
+          test "${XCODE_MAJOR:-0}" -ge 27 || { echo "error: Xcode 27 or later is required (found ${XCODE_MAJOR:-none})." >&2; ls -d /Applications/Xcode*.app >&2 || true; exit 1; }
+          xcodebuild -showsdks | grep -i 'iphoneos' || true
+
+      - name: Validate version inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "======================================"
+          echo "TestFlight build"
+          echo "MARKETING_VERSION=$MARKETING_VERSION"
+          echo "CURRENT_PROJECT_VERSION=$CURRENT_PROJECT_VERSION"
+          echo "======================================"
+
+          # Cho phép:
+          # 1.0
+          # 1.0.0
+          # 1.0.17
+          if ! printf '%s\n' "$MARKETING_VERSION" \
+            | grep -Eq '^[0-9]+(\.[0-9]+){1,2}$'; then
+
+            echo "Invalid MARKETING_VERSION: $MARKETING_VERSION" >&2
+            echo "Examples: 1.0 or 1.0.0 or 1.0.17" >&2
+            exit 1
+          fi
+
+          # Giữ build number đơn giản dạng số nguyên:
+          # 55, 56, 57...
+          if ! printf '%s\n' "$CURRENT_PROJECT_VERSION" \
+            | grep -Eq '^[1-9][0-9]*$'; then
+
+            echo "Invalid CURRENT_PROJECT_VERSION: $CURRENT_PROJECT_VERSION" >&2
+            echo "Build number must be a positive integer, for example 56." >&2
+            exit 1
+          fi
+
+      - name: Detect the iOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Detect the iOS app (project, scheme, bundle ID, extensions). Built in, no extra file needed.
+          cat > "$RUNNER_TEMP/detect-ios-app.sh" <<'DETECT_IOS_APP'
+          #!/usr/bin/env bash
+          # Finds the iOS app in this repository so the release workflows need no per-app editing.
+          #
+          # Writes to $GITHUB_ENV (and $GITHUB_OUTPUT when set):
+          #   IOS_CONTAINER_FLAG   -project or -workspace
+          #   IOS_CONTAINER        path to the .xcodeproj (or .xcworkspace when a Podfile is used)
+          #   IOS_PROJECT_DIR      folder that holds the .xcodeproj (entitlement paths are relative to it)
+          #   IOS_SCHEME           scheme that builds the app
+          #   IOS_APP_BUNDLE_ID    bundle ID of the app target (Release)
+          #   IOS_APP_WRAPPER      built product name, e.g. App.app
+          #   IOS_APP_ENTITLEMENTS entitlements file of the app, relative to the repo root ('' when none)
+          #   IOS_APP_NAME         display name of the app (CFBundleDisplayName, else PRODUCT_NAME)
+          #   IOS_IPA_NAME         file-safe name for the .ipa (ASCII, no spaces)
+          #   IOS_EXTENSIONS       one line per app extension: "<Product>.appex|<bundle id>|<entitlements or ''>"
+          #                        (multi-line value, written with a heredoc delimiter)
+          #
+          # Values can be forced with repository variables vars.IOS_PROJECT / IOS_SCHEME / IOS_APP_BUNDLE_ID /
+          # IOS_IPA_NAME, which the workflows pass in as IOS_OVERRIDE_PROJECT / _SCHEME / _BUNDLE_ID / _IPA_NAME
+          # (different names, so they never shadow the detected values written to $GITHUB_ENV).
+          set -euo pipefail
+
+          say() { printf '%s\n' "$*" >&2; }
+
+          # ---------- 1. project ----------
+          PROJECT="${IOS_OVERRIDE_PROJECT:-}"
+          if [ -z "$PROJECT" ]; then
+            PROJECT="$(
+              find . -name '*.xcodeproj' -type d \
+                -not -path '*/Pods/*' -not -path '*/node_modules/*' -not -path '*/build/*' \
+                -not -path '*/DerivedData/*' -not -path '*/.build/*' -not -path '*/Carthage/*' \
+                -not -path '*.xcodeproj/*' 2>/dev/null \
+              | awk '{ n = gsub("/", "/"); print n "\t" $0 }' | sort -n | head -n 1 | cut -f2
+            )"
+          fi
+          PROJECT="${PROJECT#./}"
+          [ -n "$PROJECT" ] && [ -d "$PROJECT" ] || { say "ERROR: no .xcodeproj found (set the IOS_PROJECT repository variable)."; exit 1; }
+          PROJECT_DIR="$(dirname "$PROJECT")"
+
+          CONTAINER_FLAG="-project"
+          CONTAINER="$PROJECT"
+          if [ -f "$PROJECT_DIR/Podfile" ]; then
+            if ! ls -d "$PROJECT_DIR"/*.xcworkspace >/dev/null 2>&1 || [ ! -d "$PROJECT_DIR/Pods" ]; then
+              say "Podfile found: running pod install"
+              (cd "$PROJECT_DIR" && pod install)
+            fi
+            WS="$(ls -d "$PROJECT_DIR"/*.xcworkspace 2>/dev/null | head -n 1 || true)"
+            if [ -n "$WS" ]; then CONTAINER_FLAG="-workspace"; CONTAINER="$WS"; fi
+          fi
+
+          # ---------- 2. scheme + build settings ----------
+          settings_json() {   # $1 = scheme
+            xcodebuild "$CONTAINER_FLAG" "$CONTAINER" -scheme "$1" -configuration Release -sdk iphoneos \
+              -showBuildSettings -json 2>/dev/null
+          }
+          has_app_target() {  # stdin = settings json, prints the app's bundle id when the scheme builds an app
+            python3 -c '
+          import json, sys
+          try: data = json.load(sys.stdin)
+          except Exception: sys.exit(1)
+          for t in data:
+              s = t.get("buildSettings", {})
+              if s.get("WRAPPER_EXTENSION") == "app" and s.get("PRODUCT_TYPE", "").startswith("com.apple.product-type.application"):
+                  print(s.get("PRODUCT_BUNDLE_IDENTIFIER", "")); sys.exit(0)
+          sys.exit(1)'
+          }
+
+          SCHEME="${IOS_OVERRIDE_SCHEME:-}"
+          SETTINGS=""
+          if [ -n "$SCHEME" ]; then
+            SETTINGS="$(settings_json "$SCHEME")"
+          else
+            SCHEMES="$(
+              xcodebuild "$CONTAINER_FLAG" "$CONTAINER" -list -json 2>/dev/null | python3 -c '
+          import json, sys, os
+          d = json.load(sys.stdin); d = d.get("project") or d.get("workspace") or {}
+          schemes = d.get("schemes", [])
+          base = os.path.splitext(os.path.basename(sys.argv[1]))[0]
+          # the scheme named like the project first, test-only schemes last
+          order = {s: i for i, s in enumerate(schemes)}
+          schemes = sorted(schemes, key=lambda s: (s != base, "test" in s.lower(), order[s]))
+          print("\n".join(schemes))' "$CONTAINER"
+            )"
+            while IFS= read -r s; do
+              [ -n "$s" ] || continue
+              J="$(settings_json "$s" || true)"
+              if printf '%s' "$J" | has_app_target >/dev/null; then SCHEME="$s"; SETTINGS="$J"; break; fi
+            done <<< "$SCHEMES"
+          fi
+          [ -n "$SCHEME" ] && [ -n "$SETTINGS" ] || { say "ERROR: no scheme builds an iOS app (set the IOS_SCHEME repository variable)."; exit 1; }
+
+          # ---------- 3. app + extensions from the build settings ----------
+          # A scheme's settings list only the app target, so extensions come from every target of the project.
+          ALL_SETTINGS="$(xcodebuild -project "$PROJECT" -alltargets -configuration Release -sdk iphoneos -showBuildSettings -json 2>/dev/null || echo '[]')"
+          PARSED="$(
+            { printf '%s' "$SETTINGS"; printf '\n%s\n' "__ALL__"; printf '%s' "$ALL_SETTINGS"; } | PROJECT_DIR="$PROJECT_DIR" python3 -c '
+          import json, os, re, sys, unicodedata
+          raw = sys.stdin.read().split("\n__ALL__\n", 1)
+          data = json.loads(raw[0]); pdir = os.environ["PROJECT_DIR"]
+          try: alltargets = json.loads(raw[1]) if len(raw) > 1 and raw[1].strip() else []
+          except Exception: alltargets = []
+          def rel(p):
+              if not p: return ""
+              p = os.path.normpath(os.path.join(pdir, p)) if not os.path.isabs(p) else p
+              return p if os.path.isfile(p) else ""
+          app = None; exts = []; seen = set()
+          for t in data + alltargets:
+              s = t.get("buildSettings", {})
+              w = s.get("WRAPPER_EXTENSION")
+              if w == "app" and s.get("PRODUCT_TYPE", "").startswith("com.apple.product-type.application") and app is None:
+                  app = s
+              elif w == "appex" and s.get("PRODUCT_BUNDLE_IDENTIFIER") and s.get("FULL_PRODUCT_NAME") not in seen:
+                  seen.add(s.get("FULL_PRODUCT_NAME"))
+                  exts.append("%s|%s|%s" % (s.get("FULL_PRODUCT_NAME", ""), s.get("PRODUCT_BUNDLE_IDENTIFIER", ""), rel(s.get("CODE_SIGN_ENTITLEMENTS"))))
+          # only extensions that belong to this app (bundle ID prefix)
+          bid = app.get("PRODUCT_BUNDLE_IDENTIFIER", "") if app else ""
+          if bid: exts = [e for e in exts if e.split("|")[1].startswith(bid + ".")]
+          if app is None: sys.exit("no app target")
+          name = app.get("INFOPLIST_KEY_CFBundleDisplayName") or app.get("PRODUCT_NAME") or "App"
+          info = app.get("INFOPLIST_FILE")
+          if info:
+              ip = os.path.join(pdir, info)
+              if os.path.isfile(ip):
+                  import plistlib
+                  try:
+                      v = plistlib.load(open(ip, "rb")).get("CFBundleDisplayName")
+                      if v and "$(" not in v: name = v
+                  except Exception: pass
+          ipa = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+          ipa = re.sub(r"[^A-Za-z0-9._-]+", "", ipa) or "App"
+          print("BUNDLE=" + app.get("PRODUCT_BUNDLE_IDENTIFIER", ""))
+          print("WRAPPER=" + app.get("FULL_PRODUCT_NAME", ""))
+          print("ENT=" + rel(app.get("CODE_SIGN_ENTITLEMENTS")))
+          print("NAME=" + name)
+          print("IPA=" + ipa)
+          for e in exts: print("EXT=" + e)'
+          )"
+          get() { printf '%s\n' "$PARSED" | sed -n "s/^$1=//p" | head -n 1; }
+          APP_BUNDLE_ID="${IOS_OVERRIDE_BUNDLE_ID:-$(get BUNDLE)}"
+          APP_WRAPPER="$(get WRAPPER)"
+          APP_ENT="$(get ENT)"
+          APP_NAME="$(get NAME)"
+          IPA_NAME="${IOS_OVERRIDE_IPA_NAME:-$(get IPA)}"
+          EXTENSIONS="$(printf '%s\n' "$PARSED" | sed -n 's/^EXT=//p')"
+          [ -n "$APP_BUNDLE_ID" ] && [ -n "$APP_WRAPPER" ] || { say "ERROR: could not read the app bundle ID / product name."; exit 1; }
+
+          # ---------- 4. publish ----------
+          emit() {   # name value (value may be multi-line)
+            local f
+            for f in "${GITHUB_ENV:-}" "${GITHUB_OUTPUT:-}"; do
+              [ -n "$f" ] || continue
+              { echo "$1<<__IOS_DETECT__"; printf '%s\n' "$2"; echo "__IOS_DETECT__"; } >> "$f"
+            done
+          }
+          emit IOS_CONTAINER_FLAG "$CONTAINER_FLAG"
+          emit IOS_CONTAINER "$CONTAINER"
+          emit IOS_PROJECT_DIR "$PROJECT_DIR"
+          emit IOS_SCHEME "$SCHEME"
+          emit IOS_APP_BUNDLE_ID "$APP_BUNDLE_ID"
+          emit IOS_APP_WRAPPER "$APP_WRAPPER"
+          emit IOS_APP_ENTITLEMENTS "$APP_ENT"
+          emit IOS_APP_NAME "$APP_NAME"
+          emit IOS_IPA_NAME "$IPA_NAME"
+          emit IOS_EXTENSIONS "$EXTENSIONS"
+
+          {
+            echo "======================================"
+            echo "Detected iOS app"
+            echo "Container  : $CONTAINER_FLAG $CONTAINER"
+            echo "Scheme     : $SCHEME"
+            echo "Bundle ID  : $APP_BUNDLE_ID"
+            echo "Product    : $APP_WRAPPER"
+            echo "Name / IPA : $APP_NAME / $IPA_NAME.ipa"
+            echo "Entitlements: ${APP_ENT:-none}"
+            echo "Extensions :"
+            if [ -n "$EXTENSIONS" ]; then printf '  %s\n' $EXTENSIONS; else echo "  (none)"; fi
+            echo "======================================"
+          } >&2
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Detected iOS app"
+              echo "| | |"; echo "|---|---|"
+              echo "| Project | \`$CONTAINER\` |"; echo "| Scheme | \`$SCHEME\` |"
+              echo "| Bundle ID | \`$APP_BUNDLE_ID\` |"; echo "| Name | $APP_NAME |"
+              echo "| Extensions | $(printf '%s' "$EXTENSIONS" | cut -d'|' -f1-2 | tr '\n' ' ') |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          DETECT_IOS_APP
+          bash "$RUNNER_TEMP/detect-ios-app.sh"
+          # Later steps read APP_BUNDLE_ID.
+          printf 'APP_BUNDLE_ID=%s\n' "$(sed -n '/^IOS_APP_BUNDLE_ID<</{n;p;}' "$GITHUB_ENV" | tail -n 1)" >> "$GITHUB_ENV"
+
+      # ============================================================
+      # 3. VALIDATE SECRETS
+      # ============================================================
+      - name: Validate release secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          required=(
+            IOS_DISTRIBUTION_CERTIFICATE_BASE64
+            IOS_DISTRIBUTION_CERTIFICATE_PASSWORD
+            IOS_APPSTORE_PROFILE_BASE64
+            APPSTORE_ISSUER_ID
+            APPSTORE_KEY_ID
+            APPSTORE_PRIVATE_KEY_BASE64
+          )
+
+          for name in "${required[@]}"; do
+            test -n "${!name:-}" || {
+              echo "Missing repository secret: $name" >&2
+              exit 1
+            }
+          done
+
+      # ============================================================
+      # 4. CONFIGURE SIGNING
+      # ============================================================
+      - name: Configure signing certificate and provisioning profiles
+        id: signing
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TEMP_DIR="$RUNNER_TEMP/testflight-signing"
+          KEYCHAIN_PATH="$RUNNER_TEMP/sukavina-testflight.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+
+          mkdir -p \
+            "$TEMP_DIR" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles"
+
+          echo "$IOS_DISTRIBUTION_CERTIFICATE_BASE64" \
+            | base64 -D \
+            > "$TEMP_DIR/distribution.p12"
+
+          security create-keychain \
+            -p "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+
+          security set-keychain-settings \
+            -lut 21600 \
+            "$KEYCHAIN_PATH"
+
+          security unlock-keychain \
+            -p "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+
+          security import \
+            "$TEMP_DIR/distribution.p12" \
+            -P "$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" \
+            -A \
+            -t cert \
+            -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+
+          security list-keychain \
+            -d user \
+            -s "$KEYCHAIN_PATH" login.keychain-db
+
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+
+          # Install every profile we were given and note which bundle ID each one signs.
+          PROFILE_INDEX="$TEMP_DIR/profiles.txt"
+          : > "$PROFILE_INDEX"
+          install_profile() {   # $1 = base64 profile, $2 = label
+            local encoded="$1" label="$2"
+            local profile="$TEMP_DIR/${label}.mobileprovision"
+            local plist="$TEMP_DIR/${label}.plist"
+            printf '%s' "$encoded" | base64 -D > "$profile"
+            security cms -D -i "$profile" > "$plist"
+            local uuid name team appid
+            uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$plist")
+            name=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$plist")
+            team=$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$plist")
+            appid=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$plist")
+            cp "$profile" "$HOME/Library/MobileDevice/Provisioning Profiles/${uuid}.mobileprovision"
+            printf '%s|%s|%s\n' "${appid#"$team".}" "$name" "$team" >> "$PROFILE_INDEX"
+            echo "Installed profile \"$name\" for ${appid#"$team".}"
+          }
+
+          install_profile "$IOS_APPSTORE_PROFILE_BASE64" app
+          [ -n "${IOS_WIDGET_APPSTORE_PROFILE_BASE64:-}" ] && install_profile "$IOS_WIDGET_APPSTORE_PROFILE_BASE64" widget
+          [ -n "${IOS_BROADCAST_APPSTORE_PROFILE_BASE64:-}" ] && install_profile "$IOS_BROADCAST_APPSTORE_PROFILE_BASE64" broadcast
+          i=0
+          for extra in ${IOS_EXTRA_PROFILES_BASE64:-}; do
+            i=$((i + 1)); install_profile "$extra" "extra$i"
+          done
+
+          # Pick the profile for a bundle ID: exact match first, then a wildcard profile.
+          profile_for() {
+            local bid="$1" line pat
+            line=$(awk -F'|' -v b="$bid" '$1 == b' "$PROFILE_INDEX" | head -n 1)
+            if [ -z "$line" ]; then
+              while IFS= read -r l; do
+                pat="${l%%|*}"
+                case "$pat" in *\*) [[ "$bid" == ${pat} ]] && { line="$l"; break; } ;; esac
+              done < "$PROFILE_INDEX"
+            fi
+            printf '%s' "$line"
+          }
+
+          PROFILE_MAP=""
+          MISSING=""
+          IOS_TEAM_ID="${IOS_OVERRIDE_TEAM_ID:-}"
+          for BID in "$APP_BUNDLE_ID" $(printf '%s\n' "$IOS_EXTENSIONS" | cut -s -d'|' -f2); do
+            [ -n "$BID" ] || continue
+            LINE="$(profile_for "$BID")"
+            if [ -z "$LINE" ]; then MISSING="$MISSING $BID"; continue; fi
+            PROFILE_MAP="${PROFILE_MAP}${BID}|$(printf '%s' "$LINE" | cut -d'|' -f2)"$'\n'
+            [ -n "${IOS_TEAM_ID:-}" ] || IOS_TEAM_ID="$(printf '%s' "$LINE" | cut -d'|' -f3)"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "ERROR: no App Store provisioning profile for:$MISSING" >&2
+            echo "Add it as IOS_WIDGET_/IOS_BROADCAST_APPSTORE_PROFILE_BASE64 or IOS_EXTRA_PROFILES_BASE64." >&2
+            exit 1
+          fi
+          echo "Signing map (bundle ID | profile):"
+          printf '%s' "$PROFILE_MAP"
+          echo "Team: $IOS_TEAM_ID"
+
+          {
+            echo "KEYCHAIN_PATH=$KEYCHAIN_PATH"
+            echo "TEMP_DIR=$TEMP_DIR"
+            echo "IOS_TEAM_ID=$IOS_TEAM_ID"
+            echo "PROFILE_MAP<<__PROFILE_MAP__"
+            printf '%s' "$PROFILE_MAP"
+            echo "__PROFILE_MAP__"
+          } >> "$GITHUB_ENV"
+
+      # ============================================================
+      # 5. ARCHIVE
+      # ============================================================
+      - name: Archive signed Release build
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ARCHIVE_PATH="$RUNNER_TEMP/${IOS_IPA_NAME}.xcarchive"
+
+          echo "======================================"
+          echo "Building TestFlight archive"
+          echo "Version : $MARKETING_VERSION"
+          echo "Build   : $CURRENT_PROJECT_VERSION"
+          echo "======================================"
+
+          xcodebuild \
+            "$IOS_CONTAINER_FLAG" "$IOS_CONTAINER" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$CURRENT_PROJECT_VERSION" \
+            clean archive
+
+          test -d "$ARCHIVE_PATH"
+
+          {
+            echo "ARCHIVE_PATH=$ARCHIVE_PATH"
+            echo "BUILD_NUMBER=$CURRENT_PROJECT_VERSION"
+          } >> "$GITHUB_ENV"
+
+      # ============================================================
+      # 6. VERIFY ACTUAL ARCHIVED VERSION / BUILD
+      # ============================================================
+      - name: Verify archived app metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_PATH="$(
+            find \
+              "$ARCHIVE_PATH/Products/Applications" \
+              -maxdepth 1 \
+              -type d \
+              -name '*.app' \
+              -print \
+              -quit
+          )"
+
+          test -n "$APP_PATH"
+          test -d "$APP_PATH"
+          test -f "$APP_PATH/Info.plist"
+
+          BUILT_VERSION=$(
+            /usr/libexec/PlistBuddy \
+              -c 'Print :CFBundleShortVersionString' \
+              "$APP_PATH/Info.plist"
+          )
+
+          BUILT_BUILD=$(
+            /usr/libexec/PlistBuddy \
+              -c 'Print :CFBundleVersion' \
+              "$APP_PATH/Info.plist"
+          )
+
+          BUILT_BUNDLE_ID=$(
+            /usr/libexec/PlistBuddy \
+              -c 'Print :CFBundleIdentifier' \
+              "$APP_PATH/Info.plist"
+          )
+
+          echo "======================================"
+          echo "Archived application"
+          echo "Version   : $BUILT_VERSION"
+          echo "Build     : $BUILT_BUILD"
+          echo "Bundle ID : $BUILT_BUNDLE_ID"
+          echo "======================================"
+
+          if [ "$BUILT_VERSION" != "$MARKETING_VERSION" ]; then
+            echo "ERROR: MARKETING_VERSION mismatch." >&2
+            echo "Expected: $MARKETING_VERSION" >&2
+            echo "Built:    $BUILT_VERSION" >&2
+            exit 1
+          fi
+
+          if [ "$BUILT_BUILD" != "$CURRENT_PROJECT_VERSION" ]; then
+            echo "ERROR: CURRENT_PROJECT_VERSION mismatch." >&2
+            echo "Expected: $CURRENT_PROJECT_VERSION" >&2
+            echo "Built:    $BUILT_BUILD" >&2
+            exit 1
+          fi
+
+          if [ "$BUILT_BUNDLE_ID" != "$APP_BUNDLE_ID" ]; then
+            echo "ERROR: Bundle ID mismatch." >&2
+            echo "Expected: $APP_BUNDLE_ID" >&2
+            echo "Built:    $BUILT_BUNDLE_ID" >&2
+            exit 1
+          fi
+
+      # ============================================================
+      # 7. EXPORT IPA
+      # ============================================================
+      - name: Export App Store IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          EXPORT_PATH="$RUNNER_TEMP/export"
+          EXPORT_OPTIONS="$RUNNER_TEMP/ExportOptions.plist"
+
+          mkdir -p "$EXPORT_PATH"
+
+          /usr/libexec/PlistBuddy \
+            -c 'Add :method string app-store-connect' \
+            "$EXPORT_OPTIONS"
+
+          /usr/libexec/PlistBuddy \
+            -c 'Add :signingStyle string manual' \
+            "$EXPORT_OPTIONS"
+
+          /usr/libexec/PlistBuddy \
+            -c 'Add :teamID string '"$IOS_TEAM_ID" \
+            "$EXPORT_OPTIONS"
+
+          /usr/libexec/PlistBuddy \
+            -c 'Add :provisioningProfiles dict' \
+            "$EXPORT_OPTIONS"
+
+          # One entry per signed bundle (app + every extension), from the signing step.
+          while IFS='|' read -r BID PNAME; do
+            [ -n "$BID" ] || continue
+            /usr/libexec/PlistBuddy \
+              -c "Add :provisioningProfiles:$BID string $PNAME" \
+              "$EXPORT_OPTIONS"
+          done <<< "$PROFILE_MAP"
+
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_PATH" \
+            -exportOptionsPlist "$EXPORT_OPTIONS"
+
+          IPA_PATH="$(
+            find \
+              "$EXPORT_PATH" \
+              -maxdepth 1 \
+              -type f \
+              -name '*.ipa' \
+              -print \
+              -quit
+          )"
+
+          test -n "$IPA_PATH"
+          test -f "$IPA_PATH"
+
+          echo "IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
+
+          echo "Generated IPA:"
+          ls -lh "$IPA_PATH"
+
+      # ============================================================
+      # 8. UPLOAD TO APP STORE CONNECT / TESTFLIGHT
+      # ============================================================
+      - name: Upload build to App Store Connect
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          API_KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          API_KEY_PATH="$API_KEY_DIR/AuthKey_${APPSTORE_KEY_ID}.p8"
+
+          mkdir -p "$API_KEY_DIR"
+
+          echo "$APPSTORE_PRIVATE_KEY_BASE64" \
+            | base64 -D \
+            > "$API_KEY_PATH"
+
+          chmod 600 "$API_KEY_PATH"
+
+          echo "======================================"
+          echo "Uploading to TestFlight"
+          echo "Version : $MARKETING_VERSION"
+          echo "Build   : $CURRENT_PROJECT_VERSION"
+          echo "======================================"
+
+          xcrun altool \
+            --upload-app \
+            --type ios \
+            --file "$IPA_PATH" \
+            --apiKey "$APPSTORE_KEY_ID" \
+            --apiIssuer "$APPSTORE_ISSUER_ID"
+
+      # ============================================================
+      # 9. SUMMARY
+      # ============================================================
+      - name: Build summary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## ${IOS_APP_NAME} TestFlight Upload"
+            echo ""
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| MARKETING_VERSION | \`$MARKETING_VERSION\` |"
+            echo "| CURRENT_PROJECT_VERSION | \`$CURRENT_PROJECT_VERSION\` |"
+            echo "| Bundle ID | \`$APP_BUNDLE_ID\` |"
+            echo "| Result | ✅ Uploaded to App Store Connect |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # ============================================================
+      # 10. CLEANUP
+      # ============================================================
+      - name: Remove signing material
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          security delete-keychain \
+            "${KEYCHAIN_PATH:-}" \
+            2>/dev/null || true
+
+          rm -rf \
+            "${TEMP_DIR:-}" \
+            "$HOME/.appstoreconnect/private_keys"
+
+  # ============================================================
+  # AUTO RE-RUN WHEN GITHUB HAD NO MAC (built in, no extra file)
+  # GitHub's Mac pool sometimes runs out: a job then fails with "The job
+  # was not acquired by Runner" without running a single step, which says
+  # nothing about the app and uploads nothing. no-runner-check sees that at
+  # the end of the run and starts this same workflow with retry_of=<run>;
+  # that copy only runs rerun-failed-jobs, which waits for this run to end
+  # and then does "Re-run failed jobs" on it (jobs that passed keep their
+  # result). At most 3 re-runs. Real failures are never re-run.
+  # ============================================================
+  no-runner-check:
+    name: Check for jobs GitHub found no Mac for
+    needs: [shared-logic-tests, archive-and-upload]
+    if: ${{ always() && !cancelled() && inputs.retry_of == '' && contains(needs.*.result, 'failure') && github.run_attempt <= 3 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INPUTS_JSON: ${{ toJSON(github.event.inputs) }}
+    steps:
+      - name: Start a re-run if a job got no runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$GITHUB_REPOSITORY"
+          NO_RUNNER=""
+          for JOB in $(gh api --paginate "repos/$REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .id'); do
+            MESSAGES="$(gh api "repos/$REPO/check-runs/$JOB/annotations" --jq '.[].message' || true)"
+            if [[ "$MESSAGES" == *"not acquired by Runner"* ]]; then
+              NO_RUNNER="$NO_RUNNER, $(gh api "repos/$REPO/actions/jobs/$JOB" --jq .name)"
+            fi
+          done
+          NO_RUNNER="${NO_RUNNER#, }"
+          if [ -z "$NO_RUNNER" ]; then
+            echo "Every failed job got a runner: a real failure, not re-run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          WF_FILE="$(basename "${GITHUB_WORKFLOW_REF%@*}")"
+          echo "$INPUTS_JSON" | jq --arg id "$GITHUB_RUN_ID" '(. // {}) + {retry_of: $id} | with_entries(.value |= tostring)' > "$RUNNER_TEMP/inputs.json"
+          gh workflow run "$WF_FILE" --repo "$REPO" --ref "$GITHUB_REF_NAME" --json < "$RUNNER_TEMP/inputs.json"
+          echo "GitHub found no Mac for: $NO_RUNNER. Re-run $GITHUB_RUN_ATTEMPT of 3 starts in a few minutes (failed jobs only)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rerun-failed-jobs:
+    name: Re-run run ${{ inputs.retry_of }} (GitHub had no Mac)
+    if: ${{ inputs.retry_of != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.retry_of }}
+    steps:
+      - name: Wait for the run to end, then re-run its failed jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$GITHUB_REPOSITORY"
+          while [ "$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .status)" != "completed" ]; do sleep 30; done
+          ATTEMPT="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
+          # Give GitHub's Mac pool a few minutes before asking again.
+          sleep $(( 180 * ATTEMPT ))
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"
+          echo "Started re-run $ATTEMPT of 3 for run $RUN_ID (failed jobs only): https://github.com/$REPO/actions/runs/$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
