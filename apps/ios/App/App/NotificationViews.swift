@@ -158,8 +158,8 @@ struct NotificationsView: View {
                     Task { await openPendingAPNsRouteIfNeeded() }
                 }
                 .sheet(item: $reviewing) { request in
-                    RequestDecisionView(request: request, together: requestStore.sentTogether(with: request)) { shown, approved, note, whole in
-                        await requestStore.decide(token: session.token, id: shown.id, approved: approved, note: note, bundle: whole)
+                    RequestDecisionView(request: request, together: requestStore.sentTogether(with: request)) { id, body in
+                        await requestStore.decide(token: session.token, id: id, body: body)
                     }
                 }
                 .sheet(item: $viewing, onDismiss: {

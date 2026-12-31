@@ -694,6 +694,8 @@ struct RequestDecisionBody: Encodable {
     /// true: every request sent together with this one that still waits.
     /// Left out (nil) for this request alone.
     var bundle: Bool? = nil
+    /// With `bundle`: the requests to reject while the others are approved.
+    var rejectedIds: [String]? = nil
 }
 
 /// The manager's directory alone, for views that need nothing else (the
@@ -1141,7 +1143,7 @@ final class EmployeeRequestStore: ObservableObject {
     }
 
     /// Nil on success, otherwise the message to show in the decision sheet.
-    func decide(token: String?, id: String, approved: Bool, note: String, bundle: Bool = false) async -> String? {
+    func decide(token: String?, id: String, body: RequestDecisionBody) async -> String? {
         guard let token else { return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }
         do {
             loadTask?.cancel()
@@ -1151,11 +1153,7 @@ final class EmployeeRequestStore: ObservableObject {
                 "me/requests/\(id)/decision",
                 method: "PATCH",
                 token: token,
-                body: RequestDecisionBody(
-                    status: approved ? "approved" : "rejected",
-                    note: note.isEmpty ? nil : note,
-                    bundle: bundle ? true : nil
-                )
+                body: body
             )
             if let index = approvals.firstIndex(where: { $0.id == id }) {
                 approvals[index] = decided
@@ -1167,7 +1165,7 @@ final class EmployeeRequestStore: ObservableObject {
             if let groupId = decided.groupId {
                 approvals.removeAll { $0.groupId == groupId && $0.id != decided.id && $0.status == .pending }
             }
-            if bundle, let bundleId = decided.bundleId {
+            if body.bundle == true, let bundleId = decided.bundleId {
                 approvals.removeAll { $0.bundleId == bundleId && $0.id != decided.id && $0.status == .pending }
             }
             rebuildIndex()
@@ -1221,8 +1219,8 @@ struct RequestsView: View {
                 requestComposerSheet(template: request)
             }
             .sheet(item: $reviewing) { request in
-                RequestDecisionView(request: request, together: store.sentTogether(with: request)) { shown, approved, note, whole in
-                    await store.decide(token: session.token, id: shown.id, approved: approved, note: note, bundle: whole)
+                RequestDecisionView(request: request, together: store.sentTogether(with: request)) { id, body in
+                    await store.decide(token: session.token, id: id, body: body)
                 }
             }
             .alert(item: $cancelling) { request in
@@ -1607,40 +1605,56 @@ extension Date {
 
 struct RequestDecisionView: View {
     private let opened: EmployeeRequest
-    /// The request on screen, approved, note, the whole bundle. Returns nil
-    /// on success, otherwise the message to show here.
-    private let decide: (EmployeeRequest, Bool, String, Bool) async -> String?
+    /// The request's id and the decision. Returns nil on success, otherwise
+    /// the message to show here.
+    private let decide: (String, RequestDecisionBody) async -> String?
     /// Sent together and still waiting when this opened (kept: the store's
     /// list changes while the sheet closes).
     @State private var together: [EmployeeRequest]
-    @State private var shownID: String
-    @State private var whole = true
+    /// Of `together`: the ones marked "Từ chối" (`unitKey`).
+    @State private var refusedKeys: Set<String> = []
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
     @State private var working = false
-    @State private var rejecting = false
+    @State private var rejectingSingle = false
     @State private var error: String?
 
     init(
-        request: EmployeeRequest, together: [EmployeeRequest] = [],
-        decide: @escaping (EmployeeRequest, Bool, String, Bool) async -> String?
+        request: EmployeeRequest, together: [EmployeeRequest] = [], refusing: Set<String> = [],
+        decide: @escaping (String, RequestDecisionBody) async -> String?
     ) {
         opened = request
         self.decide = decide
         _together = State(initialValue: together.count > 1 ? together : [])
-        // The list names a group by its first waiting member.
-        let shown = together.first { $0.id == request.id || ($0.groupId != nil && $0.groupId == request.groupId) }
-        _shownID = State(initialValue: shown?.id ?? request.id)
+        _refusedKeys = State(initialValue: refusing)
     }
 
-    private var request: EmployeeRequest { together.first { $0.id == shownID } ?? opened }
-    private var decidesAll: Bool { whole && together.count > 1 }
+    private var request: EmployeeRequest { opened }
+    private var refused: [EmployeeRequest] { together.filter { refusedKeys.contains($0.unitKey) } }
+    /// A reason is needed as soon as one request is refused.
+    private var rejecting: Bool { together.isEmpty ? rejectingSingle : !refused.isEmpty }
+    private var rejectsAll: Bool { together.isEmpty ? rejectingSingle : refused.count == together.count }
+
+    private var decision: RequestDecisionBody {
+        RequestDecisionBody(
+            status: rejectsAll ? "rejected" : "approved",
+            note: trimmedNote.isEmpty ? nil : trimmedNote,
+            bundle: together.isEmpty ? nil : true,
+            rejectedIds: rejecting && !rejectsAll ? refused.map(\.id) : nil
+        )
+    }
+
+    private var noteTitle: String {
+        if rejecting && !rejectsAll { return "Lý do từ chối \(refused.count) đơn" }
+        return rejecting ? "Lý do từ chối" : "Ghi chú cho nhân viên (tùy chọn)"
+    }
 
     private var trimmedNote: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// A group request is decided for everyone still pending in it.
     private var decisionTitle: String {
-        if !working, decidesAll {
+        if !working, !together.isEmpty {
+            if rejecting && !rejectsAll { return "Duyệt \(together.count - refused.count) đơn, từ chối \(refused.count) đơn" }
             return rejecting ? "Từ chối cả \(together.count) đơn" : "Duyệt cả \(together.count) đơn"
         }
         let group = (request.groupMembers ?? []).filter { $0.status == "pending" }.count
@@ -1655,18 +1669,19 @@ struct RequestDecisionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if !together.isEmpty {
-                        RequestBundlePicker(requests: together, shownID: $shownID, whole: $whole)
+                        RequestBundlePicker(requests: together, rejected: $refusedKeys)
                             .disabled(working)
+                    } else {
+                        RequestCard(request: request, canCancel: false, cancel: {})
+                        // A choice that can be changed back, instead of a one-way "Từ chối" button.
+                        Picker("Quyết định", selection: $rejectingSingle) {
+                            Text("Duyệt").tag(false)
+                            Text("Từ chối").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(working)
                     }
-                    RequestCard(request: request, canCancel: false, cancel: {})
-                    // A choice that can be changed back, instead of a one-way "Từ chối" button.
-                    Picker("Quyết định", selection: $rejecting) {
-                        Text("Duyệt").tag(false)
-                        Text("Từ chối").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(working)
-                    Text(rejecting ? "Lý do từ chối" : "Ghi chú cho nhân viên (tùy chọn)").font(.headline)
+                    Text(noteTitle).font(.headline)
                     TextEditor(text: $note).scrollIndicators(.hidden).scrollContentBackground(.hidden).padding(12).frame(minHeight: 130)
                         .background(AppTheme.card).clipShape(RoundedRectangle(cornerRadius: 18))
                     if rejecting && trimmedNote.count < 5 {
@@ -1681,7 +1696,7 @@ struct RequestDecisionView: View {
                         working = true
                         error = nil
                         Task {
-                            let failure = await decide(request, !rejecting, trimmedNote, decidesAll)
+                            let failure = await decide(together.first?.id ?? request.id, decision)
                             working = false
                             if let failure {
                                 error = failure
@@ -1697,13 +1712,13 @@ struct RequestDecisionView: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent).tint(rejecting ? AppTheme.red : .green)
+                    .buttonStyle(.borderedProminent).tint(rejectsAll ? AppTheme.red : .green)
                     .disabled(working || (rejecting && trimmedNote.count < 5))
                 }
                 .padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(AppTheme.ink.ignoresSafeArea()).navigationTitle("Xử lý đơn")
+            .background(AppTheme.ink.ignoresSafeArea()).navigationTitle(together.isEmpty ? "Xử lý đơn" : "Xử lý \(together.count) đơn")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() }.disabled(working) } }
         }
         .interactiveDismissDisabled(working)
@@ -5859,7 +5874,7 @@ enum RequestFormPreview {
             return VietnamTime.date(fromISO8601: text) ?? Date()
         }
         guard let requests = try? decoder.decode([EmployeeRequest].self, from: Data(json.utf8)), let first = requests.first else { return }
-        let host = UIHostingController(rootView: RequestDecisionView(request: first, together: requests) { _, _, _, _ in
+        let host = UIHostingController(rootView: RequestDecisionView(request: first, together: requests, refusing: ["p2"]) { _, _ in
             "Bản xem trước: không duyệt thật."
         })
         presenter.present(host, animated: false)
