@@ -1402,6 +1402,9 @@ struct RequestsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
+                // Room to scroll the last card clear of the floating "+",
+                // which covered its "Hủy đơn".
+                .padding(.bottom, 88)
             }
         }
         .scrollIndicators(.hidden)
@@ -1483,14 +1486,16 @@ struct RequestCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(creatorName)
                     .font(.headline)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                // The department has its own line: beside the two badges it
+                // cut all three to "…" on small iPhones ("Chờ du…").
                 HStack(spacing: 7) {
                     kindBadge
-                    departmentLabel
                     Spacer(minLength: 4)
-                    statusBadge
+                    statusBadge.fixedSize()
                 }
+                departmentLabel
             }
         }
     }
@@ -1504,12 +1509,19 @@ struct RequestCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 8) {
-                kindBadge
-                departmentLabel
-                Spacer(minLength: 8)
-                statusBadge
+            // Large text: one above the other when they do not fit side by side.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    kindBadge.fixedSize()
+                    Spacer(minLength: 8)
+                    statusBadge.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    kindBadge
+                    statusBadge
+                }
             }
+            departmentLabel
         }
     }
 
@@ -1543,7 +1555,7 @@ struct RequestCard: View {
         Text(departmentName)
             .font(.caption)
             .foregroundStyle(readableNotificationText ? Color(uiColor: .label) : AppTheme.muted)
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var departmentName: String {
