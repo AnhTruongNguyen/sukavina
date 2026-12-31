@@ -30,9 +30,11 @@ on:
       ios18: { description: 'iOS 18', type: boolean, default: true }
       ios17: { description: 'iOS 17', type: boolean, default: true }
       ios16: { description: 'iOS 16', type: boolean, default: true }
+  push:
+    branches: [request-menu-trial]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ios-request-menu-${{ github.ref }}
@@ -201,6 +203,16 @@ jobs:
             [ -n "$CUT" ] && printf '%s\n%s' "- **Chữ không đủ chỗ (form iOS 16/17)**:" "$CUT"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit $FAILED
+
+      - name: Hand over the made-up pictures (trial only)
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" && cp shots/*.png "$RUNNER_TEMP/out/" && cd "$RUNNER_TEMP/out"
+          for F in *.png; do sips -Z 1000 "$F" > /dev/null; done
+          git init -q -b shots; git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "shots:refs/shots/ios${{ matrix.ios }}"
 
       - name: Before the light crawl
         if: ${{ always() && steps.sim.outcome == 'success' && matrix.ios != '16' }}
