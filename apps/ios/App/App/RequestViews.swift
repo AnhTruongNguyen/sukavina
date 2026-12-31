@@ -2579,11 +2579,6 @@ private struct LegacyRequestComposerUIKitView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UINavigationController, context: Context) {}
 }
 
-/// "Tạo đơn mới" on iOS 16/17, in UIKit, drawn as the iOS 18+ SwiftUI
-/// `RequestComposer`: the same sections on the grey background, tiles,
-/// date fields, cards and footer. Rules, defaults, validation and the sent
-/// fields are shared (`RequestFormRules`); only the controls are UIKit.
-@MainActor
 /// "+" and the chips of several requests, as `RequestCardsBar` on iOS 18+.
 @MainActor
 private final class LegacyRequestCardsView: UIView {
@@ -2715,6 +2710,11 @@ private final class LegacyRequestCardsView: UIView {
     }
 }
 
+/// "Tạo đơn mới" on iOS 16/17, in UIKit, drawn as the iOS 18+ SwiftUI
+/// `RequestComposer`: the same sections on the grey background, tiles,
+/// date fields, cards and footer. Rules, defaults, validation and the sent
+/// fields are shared (`RequestFormRules`); only the controls are UIKit.
+@MainActor
 private final class LegacyRequestComposerController: UIViewController, UITextViewDelegate {
     private let token: String?
     private let session: SessionStore
