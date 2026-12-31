@@ -729,7 +729,10 @@ jobs:
   no-runner-check:
     name: Check for jobs GitHub found no Mac for
     needs: [shared-logic-tests, archive-and-upload]
-    if: ${{ always() && !cancelled() && inputs.retry_of == '' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && github.run_attempt <= 3 }}
+    # No status check here: GitHub treats a run without a Mac like a cancelled
+    # one. The step below decides from GitHub's own "not acquired" message, so
+    # a run someone cancels by hand is not re-run.
+    if: ${{ always() && inputs.retry_of == '' && github.run_attempt <= 3 }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -755,7 +758,7 @@ jobs:
           done
           NO_RUNNER="${NO_RUNNER#, }"
           if [ -z "$NO_RUNNER" ]; then
-            echo "Every failed job got a runner: a real failure, not re-run." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "No job was left without a runner: nothing to re-run." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           WF_FILE="$(basename "${GITHUB_WORKFLOW_REF%@*}")"
