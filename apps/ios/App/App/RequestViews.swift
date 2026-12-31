@@ -5823,7 +5823,7 @@ enum RequestFormPreview {
         try? FileManager.default.removeItem(at: markers)
         try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
         Task { @MainActor in
-            func step(_ name: Notification.Name, _ object: Any?) async {
+            @MainActor func step(_ name: Notification.Name, _ object: Any?) async {
                 NotificationCenter.default.post(name: name, object: object)
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
