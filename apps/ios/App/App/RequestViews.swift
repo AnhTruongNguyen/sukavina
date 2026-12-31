@@ -2882,6 +2882,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         if template == nil, let previewKind = RequestFormPreview.kind { kind = previewKind }
         NotificationCenter.default.addObserver(self, selector: #selector(previewOpenKinds), name: RequestFormPreview.openKindsNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(previewPickKind(_:)), name: RequestFormPreview.pickKindNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(previewCard(_:)), name: RequestFormPreview.cardNotification, object: nil)
         #endif
         if template == nil { applyScheduleDefaults(for: kind) }
         cardsView.onAdd = { [weak self] in self?.addDraft() }
@@ -3850,6 +3851,10 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
     /// Screenshots (`RequestFormPreview`, the `kinds` shots): as the taps.
     @objc private func previewOpenKinds() { openKindPicker() }
 
+    @objc private func previewCard(_ note: Notification) {
+        if let index = note.object as? Int { selectDraft(index) } else { addDraft() }
+    }
+
     @objc private func previewPickKind(_ note: Notification) {
         guard let raw = note.object as? String, let item = EmployeeRequestKind(rawValue: raw) else { return }
         if let picker = presentedViewController as? LegacyRequestKindPickerController {
@@ -4473,13 +4478,16 @@ extension View {
     /// DEBUG screenshots (`RequestFormPreview`, the `kinds` shots): open the
     /// "Loại đơn" sheet and pick a kind as the taps would. Release: nothing.
     @ViewBuilder
-    func requestKindPreviewHooks(open: @escaping () -> Void, pick: @escaping (EmployeeRequestKind) -> Void) -> some View {
+    func requestKindPreviewHooks(
+        open: @escaping () -> Void, pick: @escaping (EmployeeRequestKind) -> Void, card: @escaping (Int?) -> Void
+    ) -> some View {
         #if DEBUG
         self
             .onReceive(NotificationCenter.default.publisher(for: RequestFormPreview.openKindsNotification)) { _ in open() }
             .onReceive(NotificationCenter.default.publisher(for: RequestFormPreview.pickKindNotification)) { note in
                 if let raw = note.object as? String, let kind = EmployeeRequestKind(rawValue: raw) { pick(kind) }
             }
+            .onReceive(NotificationCenter.default.publisher(for: RequestFormPreview.cardNotification)) { note in card(note.object as? Int) }
         #else
         self
         #endif
@@ -5433,6 +5441,8 @@ struct RequestComposer: View {
                 // As a tap on a tile: the kind first, then the sheet closes.
                 if picked != kind { kind = picked }
                 showingKindPicker = false
+            }, card: { index in
+                if let index { openDraft(cards, index) } else { openDraft(cards + [currentDraft.copy()], cards.count) }
             })
         }
         // Pickers show and select Vietnam time on any device time zone;
@@ -5674,12 +5684,17 @@ struct RequestComposer: View {
 /// closed, then with its wheels open; `night-start` does the same with Làm
 /// ca đêm's Bắt đầu time. `leave-kinds` shoots "Loại đơn": the card, the
 /// open "Chọn loại đơn" sheet, then the card after Làm chủ nhật is picked.
+/// `leave-several` taps "+" twice and goes back to the first request;
+/// `leave-decide` opens the approver's sheet with three made-up requests
+/// sent together.
 @MainActor
 enum RequestFormPreview {
     /// Opens the composer's "Chọn loại đơn" sheet (as a tap on the card).
     nonisolated static let openKindsNotification = Notification.Name("RequestFormPreview.openKinds")
     /// Picks the kind named by the object (a raw value) as a tap on its tile.
     nonisolated static let pickKindNotification = Notification.Name("RequestFormPreview.pickKind")
+    /// "+" (no object) or a tap on a request's chip (its index).
+    nonisolated static let cardNotification = Notification.Name("RequestFormPreview.card")
     /// The type the form opens with (as if tapped), nil outside the preview.
     static var kind: EmployeeRequestKind?
     /// Made-up attendance for "Xác nhận giờ công": checked in, no check-out.
@@ -5689,6 +5704,10 @@ enum RequestFormPreview {
         let parts = kindName.split(separator: "-", maxSplits: 1).map(String.init)
         guard let first = parts.first, let chosen = EmployeeRequestKind(rawValue: first) else { return }
         let extra = parts.count > 1 ? parts[1] : ""
+        if extra == "decide" {
+            presentDecision(presenter: presenter)
+            return
+        }
         kind = chosen
         attendance = madeUpAttendance()
         let composer = PlatformRequestComposer(template: nil) { _ in
@@ -5698,6 +5717,8 @@ enum RequestFormPreview {
         presenter.present(host, animated: false)
         if extra == "kinds" {
             runKindShots(in: host)
+        } else if extra == "several" {
+            runCardShots(in: host)
         } else if extra == "break" {
             runFieldShots(in: host, labelled: "Nghỉ giữa ca")
         } else if extra == "start" {
@@ -5793,6 +5814,57 @@ enum RequestFormPreview {
             await shoot(host, page: 2)
             mark("done")
         }
+    }
+
+    /// "+" twice, the second copy with another type, then back to the
+    /// first request, which must still show its own type and times.
+    private static func runCardShots(in host: UIViewController) {
+        guard let markers else { return }
+        try? FileManager.default.removeItem(at: markers)
+        try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
+        Task { @MainActor in
+            func step(_ name: Notification.Name, _ object: Any?) async {
+                NotificationCenter.default.post(name: name, object: object)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await shoot(host, page: 0)
+            await step(cardNotification, nil)
+            await shoot(host, page: 1)
+            await step(pickKindNotification, EmployeeRequestKind.sunday.rawValue)
+            await step(cardNotification, nil)
+            await shoot(host, page: 2)
+            await step(cardNotification, 0)
+            await shoot(host, page: 3)
+            mark("done")
+        }
+    }
+
+    private static func presentDecision(presenter: UIViewController) {
+        func made(_ number: Int, _ kind: String, _ day: String, _ from: String, _ to: String) -> String {
+            """
+            {"id":"p\(number)","kind":"\(kind)","startsAt":"\(day)T\(from):00.000Z","endsAt":"\(day)T\(to):00.000Z",
+             "reason":"Lý do mẫu số \(number)","status":"pending","createdAt":"2027-01-02T01:00:00.00\(number)Z",
+             "dueAt":"2027-01-02T05:00:00.000Z","autoApproved":false,"bundleId":"b",
+             "employee":{"fullName":"Nhân viên Mẫu","employeeCode":"00000","department":"Bộ phận mẫu"}}
+            """
+        }
+        let json = "[" + [
+            made(1, "leave", "2027-01-04", "00:30", "09:30"),
+            made(2, "late", "2027-01-05", "00:30", "01:00"),
+            made(3, "business", "2027-01-06", "01:00", "05:00"),
+        ].joined(separator: ",") + "]"
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            return VietnamTime.date(fromISO8601: text) ?? Date()
+        }
+        guard let requests = try? decoder.decode([EmployeeRequest].self, from: Data(json.utf8)), let first = requests.first else { return }
+        let host = UIHostingController(rootView: RequestDecisionView(request: first, together: requests) { _, _, _, _ in
+            "Bản xem trước: không duyệt thật."
+        })
+        presenter.present(host, animated: false)
+        runShots(in: host)
     }
 
     /// Marks page N ready and waits for the job's screenshot.
