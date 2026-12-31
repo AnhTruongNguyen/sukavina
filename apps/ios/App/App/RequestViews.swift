@@ -5700,6 +5700,16 @@ struct RequestComposer: View {
 #if DEBUG
 // MARK: - Request form screenshots (DEBUG only)
 
+extension EmployeeRequestStore {
+    /// Made-up lists for `RequestFormPreview`; nothing is cached or sent.
+    func showMadeUp(requests: [EmployeeRequest], approvals: [EmployeeRequest]) {
+        self.requests = requests
+        self.approvals = approvals
+        rebuildIndex()
+        lastLoadedAt = Date()
+    }
+}
+
 /// Screenshots of "Tạo đơn mới" for every request type on iOS 16, 17 and 27
 /// (.github/workflows/ios-request-forms.yml). Launch argument
 /// `-UITestRequestFormPreview <kind>` opens the form as the app does, with
@@ -5714,7 +5724,12 @@ struct RequestComposer: View {
 /// open "Chọn loại đơn" sheet, then the card after Làm chủ nhật is picked.
 /// `leave-several` taps "+" twice and goes back to the first request;
 /// `leave-decide` opens the approver's sheet with three made-up requests
-/// sent together, `leave-result` their creator's detail once decided.
+/// sent together, `leave-result` their creator's detail once decided;
+/// `leave-decideone` / `leave-resultone` are the same for a single request.
+/// `leave-list` (and `leave-list-pending`, `-approved`, `-rejected`,
+/// `-cancelled`, `-empty`) is the Đơn từ tab with made-up requests of every
+/// type (.github/workflows/ios-request-menu-test.yml). With
+/// `-UITestNoShots` the screen only opens: the crawler drives it.
 @MainActor
 enum RequestFormPreview {
     /// Opens the composer's "Chọn loại đơn" sheet (as a tap on the card).
@@ -5732,8 +5747,12 @@ enum RequestFormPreview {
         let parts = kindName.split(separator: "-", maxSplits: 1).map(String.init)
         guard let first = parts.first, let chosen = EmployeeRequestKind(rawValue: first) else { return }
         let extra = parts.count > 1 ? parts[1] : ""
-        if extra == "decide" || extra == "result" {
-            presentDecision(presenter: presenter, decided: extra == "result")
+        if extra.hasPrefix("list") {
+            presentList(presenter: presenter, session: session, part: extra.replacingOccurrences(of: "list-", with: "").replacingOccurrences(of: "list", with: ""))
+            return
+        }
+        if ["decide", "result", "decideone", "resultone"].contains(extra) {
+            presentDecision(presenter: presenter, decided: extra.hasPrefix("result"), single: extra.hasSuffix("one"))
             return
         }
         kind = chosen
@@ -5797,8 +5816,46 @@ enum RequestFormPreview {
         return best
     }
 
-    private static func runShots(in host: UIViewController) {
-        guard let markers else { return }
+    private static let shooting = !ProcessInfo.processInfo.arguments.contains("-UITestNoShots")
+
+    /// Texts of UIKit labels on screen that do not fit (the iOS 16/17 form;
+    /// SwiftUI draws no labels), one line each in Documents/form-shot/cut.txt.
+    private static func noteCutLabels(in view: UIView, page: Int) {
+        guard let markers, let window = view.window, !view.isHidden, view.alpha > 0.05 else { return }
+        if let label = view as? UILabel, let text = label.text, !text.isEmpty, label.bounds.width > 1,
+           window.bounds.intersects(label.convert(label.bounds, to: window)) {
+            let one = label.numberOfLines == 1
+            let shrink = label.adjustsFontSizeToFitWidth ? max(label.minimumScaleFactor, 0.01) : 1
+            let limit = CGSize(width: one ? .greatestFiniteMagnitude : label.bounds.width, height: .greatestFiniteMagnitude)
+            let needed = label.textRect(forBounds: CGRect(origin: .zero, size: limit), limitedToNumberOfLines: one ? 1 : 0)
+            let cut = one ? needed.width * shrink > label.bounds.width + 1 : needed.height > label.bounds.height + 2
+            if cut, let line = "page \(page + 1): \(text)\n".data(using: .utf8) {
+                let file = markers.appendingPathComponent("cut.txt")
+                let known = (try? Data(contentsOf: file)) ?? Data()
+                try? (known + line).write(to: file)
+            }
+        }
+        for subview in view.subviews { noteCutLabels(in: subview, page: page) }
+    }
+
+    /// The list on screen: it lies in the filters' sideways pager, which is
+    /// as large as the list and has neighbours just off screen.
+    private static func listScrollView(in view: UIView) -> UIScrollView? {
+        guard let window = view.window else { return nil }
+        var stack = [view]
+        while let next = stack.popLast() {
+            if let scroll = next as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 1,
+               scroll.bounds.height > window.bounds.height / 2 {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if window.bounds.contains(CGPoint(x: frame.midX, y: window.bounds.midY)) { return scroll }
+            }
+            stack.append(contentsOf: next.subviews)
+        }
+        return nil
+    }
+
+    private static func runShots(in host: UIViewController, list: Bool = false) {
+        guard shooting, let markers else { return }
         try? FileManager.default.removeItem(at: markers)
         try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
         Task { @MainActor in
@@ -5806,13 +5863,14 @@ enum RequestFormPreview {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             for page in 0..<10 {
                 host.view.window?.endEditing(true)
+                noteCutLabels(in: host.view, page: page)
                 mark("ready-\(page)")
                 var waited = 0
                 while !exists("next-\(page)") && waited < 400 {
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     waited += 1
                 }
-                guard let scroll = formScrollView(in: host.view) else { break }
+                guard let scroll = list ? listScrollView(in: host.view) : formScrollView(in: host.view) else { break }
                 let top = -scroll.adjustedContentInset.top
                 let bottom = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
                 if scroll.contentOffset.y >= bottom - 2 { break }
@@ -5828,7 +5886,7 @@ enum RequestFormPreview {
     /// "Loại đơn": the card, the open sheet, then the card after Làm chủ
     /// nhật is picked in the sheet (as the taps would). Nothing is sent.
     private static func runKindShots(in host: UIViewController) {
-        guard let markers else { return }
+        guard shooting, let markers else { return }
         try? FileManager.default.removeItem(at: markers)
         try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
         Task { @MainActor in
@@ -5847,7 +5905,7 @@ enum RequestFormPreview {
     /// "+" twice, the second copy with another type, then back to the
     /// first request, which must still show its own type and times.
     private static func runCardShots(in host: UIViewController) {
-        guard let markers else { return }
+        guard shooting, let markers else { return }
         try? FileManager.default.removeItem(at: markers)
         try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
         Task { @MainActor in
@@ -5868,7 +5926,64 @@ enum RequestFormPreview {
         }
     }
 
-    private static func presentDecision(presenter: UIViewController, decided: Bool) {
+    private static func decode(_ json: String) -> [EmployeeRequest] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            return VietnamTime.date(fromISO8601: text) ?? Date()
+        }
+        return (try? decoder.decode([EmployeeRequest].self, from: Data(json.utf8))) ?? []
+    }
+
+    /// The Đơn từ tab with every type and state, long texts included; its
+    /// store has no sign-in, so every action answers before any request.
+    private static func presentList(presenter: UIViewController, session: SessionStore, part: String) {
+        func made(_ number: Int, _ kind: String, _ status: String, _ reason: String, person: String, extra: String = "") -> String {
+            let day = String(format: "2027-01-%02d", 3 + number)
+            return """
+            {\(extra)"id":"m\(number)","kind":"\(kind)","startsAt":"\(day)T00:30:00.000Z","endsAt":"\(day)T09:30:00.000Z",
+             "reason":"\(reason)","status":"\(status)","createdAt":"2027-01-02T01:00:\(String(format: "%02d", 40 - number)).000Z",
+             "dueAt":"2027-01-02T05:00:00.000Z","autoApproved":false,
+             "employee":{"fullName":"\(person)","employeeCode":"00000","department":"Phòng Kế hoạch sản xuất mẫu"}}
+            """
+        }
+        let me = "Nhân viên Mẫu", other = "Nguyễn Phạm Hoàng Minh Mẫu"
+        let long = "Lý do mẫu khá dài để xem nội dung đơn xuống dòng có đủ chỗ trên màn hình nhỏ nhất hay không."
+        let group = """
+        "groupId":"g","groupMembers":[{"requestId":"m12","fullName":"Nhân viên Mẫu Một","status":"pending"},
+         {"requestId":"m13","fullName":"Nhân viên Mẫu Hai","status":"cancelled"},{"requestId":"m14","fullName":"Nhân viên Mẫu Ba","status":"pending"}],
+        """
+        let own = decode("[" + [
+            made(1, "leave", "pending", long, person: me),
+            made(2, "business", "approved", "Đi công tác mẫu", person: me),
+            made(3, "late", "rejected", "Kẹt xe", person: me, extra: "\"decisionNote\":\"\(long)\","),
+            made(4, "early", "cancelled", "Có việc riêng", person: me, extra: "\"decisionNote\":\"Người tạo đã hủy đơn.\","),
+            made(5, "overtime", "approved", "Tăng ca: 3 giờ.", person: me, extra: "\"decisionNote\":\"Đồng ý\","),
+            made(6, "overtime", "pending", "Làm chủ nhật mẫu", person: me, extra: "\"sundayWork\":true,"),
+            made(7, "overtime", "approved", "Làm ca đêm mẫu", person: me, extra: "\"nightWork\":true,"),
+            made(8, "overtime", "rejected", "Tăng ca linh động mẫu", person: me, extra: "\"flexibleOvertime\":true,\"decisionNote\":\"Chưa cần\","),
+            made(9, "gate", "approved", "Ra cổng mẫu", person: me),
+            made(10, "attendance", "pending", "Quên chấm công", person: me),
+        ].joined(separator: ",") + "]")
+        let waiting = decode("[" + [
+            made(11, "leave", "pending", "Đơn chờ duyệt mẫu", person: other),
+            made(12, "overtime", "pending", long, person: "Nhân viên Mẫu Một", extra: group),
+            made(15, "overtime", "pending", "Gửi cùng lúc 1", person: other, extra: "\"bundleId\":\"b\","),
+            made(16, "gate", "pending", "Gửi cùng lúc 2", person: other, extra: "\"bundleId\":\"b\","),
+        ].joined(separator: ",") + "]")
+        // A changed model must not pass as an empty list.
+        precondition(own.count == 10 && waiting.count == 4, "RequestFormPreview: the made-up requests do not decode")
+        let store = EmployeeRequestStore()
+        store.showMadeUp(requests: part == "empty" ? [] : own, approvals: part == "empty" ? [] : waiting)
+        let host = UIHostingController(rootView: RequestsView(initialFilter: EmployeeRequestStatus(rawValue: part))
+            .environmentObject(store)
+            .sessionEnvironment(session))
+        host.modalPresentationStyle = .fullScreen
+        presenter.present(host, animated: false)
+        runShots(in: host, list: true)
+    }
+
+    private static func presentDecision(presenter: UIViewController, decided: Bool, single: Bool) {
         func made(_ number: Int, _ kind: String, _ day: String, _ from: String, _ to: String) -> String {
             let status = !decided ? "pending" : number == 2 ? "rejected" : "approved"
             let note = decided && number == 2 ? "\"decisionNote\":\"Hôm đó thiếu người làm\"," : ""
@@ -5884,21 +5999,21 @@ enum RequestFormPreview {
             made(2, "late", "2027-01-05", "00:30", "01:00"),
             made(3, "business", "2027-01-06", "01:00", "05:00"),
         ].joined(separator: ",") + "]"
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let text = try decoder.singleValueContainer().decode(String.self)
-            return VietnamTime.date(fromISO8601: text) ?? Date()
-        }
-        guard let requests = try? decoder.decode([EmployeeRequest].self, from: Data(json.utf8)), let first = requests.first else { return }
+        let requests = decode(json)
+        // The second one is the rejected one.
+        guard requests.count == 3 else { return }
+        let first = requests[single ? 1 : 0]
+        let together = single ? [] : requests
+        let resubmit: (() -> Void)? = single ? { () -> Void in } : nil
         if decided {
             let host = UIHostingController(rootView: RequestNotificationDetail(
-                request: first, together: requests, canResubmit: { $0.status == .rejected }
+                request: first, onResubmit: resubmit, together: together, canResubmit: { $0.status == .rejected }
             ))
             presenter.present(host, animated: false)
             runShots(in: host)
             return
         }
-        let host = UIHostingController(rootView: RequestDecisionView(request: first, together: requests, refusing: ["p2"]) { _, _ in
+        let host = UIHostingController(rootView: RequestDecisionView(request: first, together: together, refusing: single ? [] : ["p2"]) { _, _ in
             "Bản xem trước: không duyệt thật."
         })
         presenter.present(host, animated: false)
@@ -5908,6 +6023,7 @@ enum RequestFormPreview {
     /// Marks page N ready and waits for the job's screenshot.
     private static func shoot(_ host: UIViewController, page: Int) async {
         host.view.window?.endEditing(true)
+        noteCutLabels(in: host.presentedViewController?.view ?? host.view, page: page)
         mark("ready-\(page)")
         var waited = 0
         while !exists("next-\(page)") && waited < 400 {
@@ -5928,7 +6044,7 @@ enum RequestFormPreview {
     /// then its wheels open (as a tap opens them); closed again at the end.
     /// Nothing is sent.
     private static func runFieldShots(in host: UIViewController, labelled label: String) {
-        guard let markers else { return }
+        guard shooting, let markers else { return }
         try? FileManager.default.removeItem(at: markers)
         try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
         Task { @MainActor in

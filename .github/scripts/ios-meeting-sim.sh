@@ -21,7 +21,7 @@ print(rts[-1]['identifier'] if rts else '')
 }
 
 create() {
-  local major="$1" name="$2" runtime version
+  local major="$1" name="$2" size="${3:-}" runtime version
   runtime="$(find_runtime "$major")"
   if [ -z "$runtime" ]; then
     case "$major" in 16) version=16.4 ;; 17) version=17.5 ;; 18) version=18.6 ;; 26) version=26.0 ;; *) version="" ;; esac
@@ -46,8 +46,12 @@ import json, sys
 rt = [r for r in json.load(sys.stdin)['runtimes'] if r['identifier'] == sys.argv[1]][0]
 phones = [d['identifier'] for d in rt.get('supportedDeviceTypes', []) if d['name'].startswith('iPhone')]
 preferred = [x for x in phones if any(m in x for m in ('iPhone-14', 'iPhone-13', 'iPhone-15', 'iPhone-11'))]
+if sys.argv[2] == 'smallest':
+    # Small screens show layout problems that big ones hide: iPhone SE, else a mini.
+    small = [x for x in phones if 'iPhone-SE' in x] or [x for x in phones if 'mini' in x]
+    preferred = small or preferred
 print((preferred or phones)[-1])
-" "$runtime")"
+" "$runtime" "$size")"
   udid="$(xcrun simctl create "$name" "$device_type" "$runtime")"
   xcrun simctl boot "$udid" >&2
   xcrun simctl bootstatus "$udid" -b > /dev/null
@@ -92,7 +96,7 @@ PY
 }
 
 case "${1:-}" in
-  create) create "$2" "$3" ;;
+  create) create "$2" "$3" "${4:-}" ;;
   grant) grant "$2" ;;
   crashes) crashes "$2" ;;
   *) echo "usage: $0 create|grant|crashes ..." >&2; exit 2 ;;

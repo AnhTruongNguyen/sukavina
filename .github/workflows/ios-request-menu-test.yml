@@ -1,0 +1,250 @@
+name: Test menu Đơn từ iOS 16, 17, 18, 26, 27
+
+# Tests everything behind the "Đơn từ" tab for crashes and display problems
+# on iOS 16 to 27, on the smallest iPhone, in light and dark mode:
+#   - the list (every filter, every request type and state, empty list);
+#   - "Tạo đơn mới" for every type, "Chọn loại đơn", several requests ("+");
+#   - "Xử lý đơn" and "Chi tiết đơn", for one request and for several.
+# No sign-in and no network: the Debug app opens each screen with launch
+# argument -UITestRequestFormPreview <screen> and made-up data
+# (RequestFormPreview in RequestViews.swift). Nothing is ever submitted, and
+# the server's side (sending, approving) is not tested here.
+#
+# Two passes on each version:
+#   1. Every screen is opened and photographed page by page (all versions).
+#      Fails when a screen does not open or the app crashes. Labels of the
+#      iOS 16/17 form that do not fit are listed.
+#   2. Tự dò màn hình (tools/ios-auto-crawl) taps through the screens and
+#      checks each one: text cut off or shortened to "…", text over text,
+#      unreadable text, hangs, crashes. iOS 17 and later only: no Xcode on
+#      GitHub runs UI tests on iOS 16.
+#
+# The result is on the run's page (Summary); the pictures are the artifacts
+# request-menu-ios<version>, made-up data only, kept for 3 days.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ios27: { description: 'iOS 27', type: boolean, default: true }
+      ios26: { description: 'iOS 26', type: boolean, default: true }
+      ios18: { description: 'iOS 18', type: boolean, default: true }
+      ios17: { description: 'iOS 17', type: boolean, default: true }
+      ios16: { description: 'iOS 16', type: boolean, default: true }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-request-menu-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUNDLE: net.sukavinagroup.user
+
+jobs:
+  # On Ubuntu, so that an unticked version does not wait for a Mac.
+  plan:
+    name: Chọn phiên bản iOS
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
+          ticked = json.loads(os.environ['INPUTS'] or 'null') or {}
+          runs = [('27', 'xcode-27', '27'), ('26', 'macos-26', '26'), ('18', 'macos-15', '16.4'),
+                  ('17', 'macos-15', '16.4'), ('16', 'macos-15', '16.4')]
+          include = [{'ios': i, 'runner': r, 'xcode': x} for i, r, x in runs
+                     if str(ticked.get('ios' + i, True)).lower() == 'true']
+          if not include:
+              sys.exit('Chưa chọn phiên bản iOS nào.')
+          print('matrix=' + json.dumps({'include': include}))
+          PY
+
+  app:
+    name: Build app (Xcode 27)
+    needs: plan
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the app with Xcode 27 for the simulator
+        shell: bash
+        run: |
+          set +e
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1)"
+          [ -n "$XCODE_APP" ] && sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          xcodebuild build \
+            -project apps/ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            > "$RUNNER_TEMP/build.log" 2>&1
+          STATUS=$?
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/build.log" | tail -n 40
+          [ $STATUS -eq 0 ] || exit $STATUS
+          cd "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator"
+          ditto -c -k --keepParent App.app "$GITHUB_WORKSPACE/App-request-menu.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: App-request-menu
+          path: App-request-menu.zip
+          retention-days: 1
+
+  test:
+    name: Đơn từ trên iOS ${{ matrix.ios }}
+    needs: [plan, app]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: App-request-menu
+
+      - name: Select Xcode ${{ matrix.xcode }}
+        shell: bash
+        run: |
+          XCODE_APP="$(ls -d /Applications/Xcode_${{ matrix.xcode }}*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select --switch "$XCODE_APP/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: iOS ${{ matrix.ios }} simulator with the app
+        id: sim
+        shell: bash
+        run: |
+          set -euo pipefail
+          UDID="$(bash .github/scripts/ios-meeting-sim.sh create ${{ matrix.ios }} "Requests iOS ${{ matrix.ios }}" smallest)"
+          ditto -x -k App-request-menu.zip .
+          xcrun simctl install "$UDID" App.app
+          xcrun simctl status_bar "$UDID" override --time 9:41 || true
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' App.app/Info.plist)" >> "$GITHUB_OUTPUT"
+          echo "### iOS ${{ matrix.ios }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open and photograph every screen
+        shell: bash
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -uo pipefail
+          SCREENS="leave-list leave-list-pending leave-list-approved leave-list-rejected leave-list-cancelled leave-list-empty
+            leave leave-kinds leave-several business late early overtime flexible sunday sunday-break night night-start gate attendance
+            leave-decide leave-decideone leave-result leave-resultone"
+          mkdir -p shots
+          FAILED=0; OPENED=0; PICTURES=0; PROBLEMS=""; CUT=""
+          DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+          MARKS="$DATA/Documents/form-shot"
+          BEFORE="$(date +%s)"
+          for LOOK in light dark; do
+            xcrun simctl ui "$UDID" appearance "$LOOK"
+            for SCREEN in $SCREENS; do
+              xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+              rm -rf "$MARKS"
+              SIMCTL_CHILD_TZ=Asia/Ho_Chi_Minh xcrun simctl launch "$UDID" "$BUNDLE" \
+                -AppleLanguages "(vi)" -AppleLocale vi_VN -UITestRequestFormPreview "$SCREEN" > /dev/null
+              PAGE=0; STUCK=0
+              while [ $PAGE -lt 10 ]; do
+                WAITED=0
+                while [ ! -e "$MARKS/ready-$PAGE" ] && [ ! -e "$MARKS/done" ] && [ $WAITED -lt 180 ]; do
+                  sleep 0.5; WAITED=$((WAITED + 1))
+                done
+                if [ -e "$MARKS/ready-$PAGE" ]; then
+                  xcrun simctl io "$UDID" screenshot "shots/ios${{ matrix.ios }}-$LOOK-$SCREEN-$((PAGE + 1)).png" > /dev/null 2>&1 \
+                    && PICTURES=$((PICTURES + 1))
+                  touch "$MARKS/next-$PAGE"
+                  PAGE=$((PAGE + 1))
+                elif [ -e "$MARKS/done" ]; then
+                  break
+                else
+                  STUCK=1
+                  break
+                fi
+              done
+              if [ $STUCK -eq 1 ] || [ $PAGE -eq 0 ]; then
+                echo "::error::Màn hình $SCREEN ($LOOK) không mở được trên iOS ${{ matrix.ios }}."
+                xcrun simctl io "$UDID" screenshot "shots/ios${{ matrix.ios }}-$LOOK-$SCREEN-stuck.png" > /dev/null 2>&1
+                PROBLEMS="$PROBLEMS  - Không mở được: $SCREEN ($LOOK)"$'\n'
+                FAILED=1
+              else
+                OPENED=$((OPENED + 1))
+              fi
+              if [ -s "$MARKS/cut.txt" ]; then
+                CUT="$CUT$(sort -u "$MARKS/cut.txt" | sed "s/^/  - $SCREEN ($LOOK), /")"$'\n'
+              fi
+            done
+          done
+          xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+          sleep 5
+          CRASHED=không
+          if ! bash .github/scripts/ios-meeting-sim.sh crashes "$BEFORE"; then
+            echo "::error::App bị văng trên iOS ${{ matrix.ios }}."
+            CRASHED="**CÓ** (xem log)"; FAILED=1
+          fi
+          {
+            echo "- **Mở và chụp từng màn hình**: $OPENED lượt mở được, $PICTURES ảnh, văng app: $CRASHED"
+            printf '%s' "$PROBLEMS"
+            [ -n "$CUT" ] && printf '%s\n%s' "- **Chữ không đủ chỗ (form iOS 16/17)**:" "$CUT"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $FAILED
+
+      - name: Before the light crawl
+        if: ${{ always() && steps.sim.outcome == 'success' && matrix.ios != '16' }}
+        shell: bash
+        run: xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance light
+
+      - name: Tự dò (sáng)
+        if: ${{ always() && steps.sim.outcome == 'success' && matrix.ios != '16' }}
+        uses: ./tools/ios-auto-crawl
+        with:
+          udid: ${{ steps.sim.outputs.udid }}
+          label: iOS ${{ matrix.ios }} · sáng
+          bundle-id: net.sukavinagroup.user
+          executable: ${{ steps.sim.outputs.executable }}
+          no-login: 'true'
+          tabs: '-'
+          minutes: '25'
+          max-steps: '450'
+          variants: -UITestNoShots -UITestRequestFormPreview leave-list | -UITestNoShots -UITestRequestFormPreview leave-list-rejected | -UITestNoShots -UITestRequestFormPreview leave-decide | -UITestNoShots -UITestRequestFormPreview leave-decideone | -UITestNoShots -UITestRequestFormPreview leave-result | -UITestNoShots -UITestRequestFormPreview leave-resultone | -UITestNoShots -UITestRequestFormPreview leave | -UITestNoShots -UITestRequestFormPreview business | -UITestNoShots -UITestRequestFormPreview overtime | -UITestNoShots -UITestRequestFormPreview flexible | -UITestNoShots -UITestRequestFormPreview sunday | -UITestNoShots -UITestRequestFormPreview night | -UITestNoShots -UITestRequestFormPreview gate | -UITestNoShots -UITestRequestFormPreview attendance
+
+      - name: Switch to dark mode
+        if: ${{ always() && steps.sim.outcome == 'success' && matrix.ios != '16' }}
+        shell: bash
+        run: xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance dark
+
+      - name: Tự dò (tối)
+        if: ${{ always() && steps.sim.outcome == 'success' && matrix.ios != '16' }}
+        uses: ./tools/ios-auto-crawl
+        with:
+          udid: ${{ steps.sim.outputs.udid }}
+          label: iOS ${{ matrix.ios }} · tối
+          bundle-id: net.sukavinagroup.user
+          executable: ${{ steps.sim.outputs.executable }}
+          no-login: 'true'
+          tabs: '-'
+          minutes: '25'
+          max-steps: '450'
+          variants: -UITestNoShots -UITestRequestFormPreview leave-list | -UITestNoShots -UITestRequestFormPreview leave-list-rejected | -UITestNoShots -UITestRequestFormPreview leave-decide | -UITestNoShots -UITestRequestFormPreview leave-decideone | -UITestNoShots -UITestRequestFormPreview leave-result | -UITestNoShots -UITestRequestFormPreview leave-resultone | -UITestNoShots -UITestRequestFormPreview leave | -UITestNoShots -UITestRequestFormPreview business | -UITestNoShots -UITestRequestFormPreview overtime | -UITestNoShots -UITestRequestFormPreview flexible | -UITestNoShots -UITestRequestFormPreview sunday | -UITestNoShots -UITestRequestFormPreview night | -UITestNoShots -UITestRequestFormPreview gate | -UITestNoShots -UITestRequestFormPreview attendance
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: request-menu-ios${{ matrix.ios }}
+          path: shots/*
+          retention-days: 3
+          if-no-files-found: ignore
