@@ -144,6 +144,11 @@ struct RequestDraftContext {
 /// Under the title of the SwiftUI form: "+", and one chip for each request
 /// once there are several.
 struct RequestCardsBar: View {
+    /// The request on screen: a solid chip, dark enough for small white text
+    /// in light and dark mode.
+    static let activeRed = UIColor(red: 208 / 255, green: 32 / 255, blue: 43 / 255, alpha: 1)
+    static let activeWarning = UIColor(red: 1, green: 213 / 255, blue: 79 / 255, alpha: 1)
+
     let cards: [RequestDraft]
     let activeID: UUID
     let problems: [String?]
@@ -162,7 +167,10 @@ struct RequestCardsBar: View {
                                 chip(card, number: index + 1, problem: problems.indices.contains(index) ? problems[index] : nil)
                             }
                         }
-                        .padding(1)
+                        // Room for the chosen chip's shadow.
+                        .padding(.horizontal, 2)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
                     }
                     .onAppear { proxy.scrollTo(activeID) }
                     .onValueChange(of: activeID) { _, id in proxy.scrollTo(id) }
@@ -196,12 +204,13 @@ struct RequestCardsBar: View {
             Button { select(number - 1) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        Text("Đơn \(number)").font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                        if active { Image(systemName: "pencil").font(.caption.weight(.bold)).foregroundStyle(.white) }
+                        Text("Đơn \(number)").font(.subheadline.weight(.bold)).foregroundStyle(active ? Color.white : Color.primary)
                         if problem != nil {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
+                            Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(active ? Color(uiColor: Self.activeWarning) : Color.orange)
                         }
                     }
-                    Text(card.summary).font(.caption).foregroundStyle(AppTheme.muted)
+                    Text(card.summary).font(.caption).foregroundStyle(active ? Color.white : AppTheme.muted)
                 }
                 .fixedSize()
                 .padding(.leading, 12)
@@ -216,7 +225,7 @@ struct RequestCardsBar: View {
             Button { remove(number - 1) } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(AppTheme.muted)
+                    .foregroundStyle(active ? Color.white : AppTheme.muted)
                     .frame(width: 40)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -224,72 +233,202 @@ struct RequestCardsBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Bỏ đơn \(number)")
         }
-        .background(AppTheme.card)
+        .background(active ? Color(uiColor: Self.activeRed) : AppTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(active ? AppTheme.red : Color.primary.opacity(0.08), lineWidth: active ? 1.5 : 0.75)
+                .strokeBorder(active ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.75)
         }
+        .shadow(color: active ? Color(uiColor: Self.activeRed).opacity(0.35) : Color.clear, radius: 4, y: 2)
         .id(card.id)
     }
 }
 
-/// "Xử lý đơn": the requests sent together that still wait. A tap shows one
-/// of them; the choice below decides all of them or only that one.
+extension EmployeeRequest {
+    /// One entry of a sending: a group by its groupId, so it stays the same
+    /// when a member cancels.
+    var unitKey: String { groupId ?? id }
+}
+
+/// "Xử lý đơn": every request of one sending with its own "Duyệt / Từ chối".
+/// All start as "Duyệt", so only what is refused needs a tap; one button
+/// below the list sends everything.
 struct RequestBundlePicker: View {
     let requests: [EmployeeRequest]
-    @Binding var shownID: String
-    @Binding var whole: Bool
+    /// `unitKey` of the requests to reject.
+    @Binding var rejected: Set<String>
+
+    private static let green = Color(uiColor: UIColor(red: 31 / 255, green: 128 / 255, blue: 67 / 255, alpha: 1))
+    private static let red = Color(uiColor: RequestCardsBar.activeRed)
+
+    private var allRejected: Bool { requests.allSatisfy { rejected.contains($0.unitKey) } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(requests.count) đơn gửi cùng lúc, đang chờ duyệt").font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Chọn cho từng đơn").font(.headline)
+                Spacer(minLength: 8)
+                Button(allRejected ? "Duyệt tất cả" : "Từ chối tất cả") {
+                    rejected = allRejected ? [] : Set(requests.map(\.unitKey))
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppTheme.redText)
+                .frame(minHeight: 44)
+            }
             ForEach(Array(requests.enumerated()), id: \.element.id) { index, request in
-                row(request, number: index + 1)
+                card(request, number: index + 1)
             }
-            Picker("Phạm vi", selection: $whole) {
-                Text("Cả \(requests.count) đơn").tag(true)
-                Text("Chỉ đơn đang chọn").tag(false)
-            }
-            .pickerStyle(.segmented)
         }
     }
 
-    private func row(_ request: EmployeeRequest, number: Int) -> some View {
-        let shown = request.id == shownID
-        let people = (request.groupMembers ?? []).filter { $0.status == "pending" }.count
-        return Button { shownID = request.id } label: {
-            HStack(spacing: 10) {
+    private func card(_ request: EmployeeRequest, number: Int) -> some View {
+        let no = rejected.contains(request.unitKey)
+        let members = (request.groupMembers ?? []).filter { $0.status == "pending" }
+        let person = members.count > 1 ? members.map(\.fullName).joined(separator: ", ") : request.employee?.fullName ?? ""
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
                 Image(systemName: request.kind.icon)
                     .foregroundStyle(request.kind.color)
                     .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(number). \(request.kind.title)" + (people > 1 ? " · \(people) người" : ""))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(number). \(request.kind.title)" + (members.count > 1 ? " · \(members.count) người" : ""))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                    if !person.isEmpty {
+                        Text(person).font(.caption).foregroundStyle(AppTheme.muted)
+                    }
                     Text("\(request.from.requestDateTimeText) – \(request.to.requestDateTimeText)")
                         .font(.caption)
                         .foregroundStyle(AppTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !request.reason.isEmpty {
+                        Text(request.reason).font(.footnote)
+                    }
                 }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                if shown {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(AppTheme.redText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 8) {
+                choice("Duyệt", icon: "checkmark", chosen: !no, color: Self.green, number: number) {
+                    rejected.remove(request.unitKey)
+                }
+                choice("Từ chối", icon: "xmark", chosen: no, color: Self.red, number: number) {
+                    rejected.insert(request.unitKey)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(AppTheme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .padding(12)
+        .background(AppTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(no ? Self.red : Color.primary.opacity(0.08), lineWidth: no ? 1.5 : 0.75)
+        }
+    }
+
+    private func choice(
+        _ title: String, icon: String, chosen: Bool, color: Color, number: Int, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.footnote.weight(.bold))
+                Text(title).font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(chosen ? Color.white : Color.primary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(chosen ? color : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(shown ? AppTheme.red : Color.primary.opacity(0.08), lineWidth: shown ? 1.5 : 0.75)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(chosen ? Color.clear : Color.primary.opacity(0.25), lineWidth: 1)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(shown ? .isSelected : [])
+        .accessibilityLabel("\(title) đơn \(number)")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Why a request was refused, with a label so it is not read as its reason.
+struct RequestRejectionNote: View {
+    let note: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Lý do từ chối").font(.caption.weight(.bold)).foregroundStyle(AppTheme.redText)
+            Text(note).font(.footnote).foregroundStyle(.primary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "Chi tiết N đơn": what became of each request of one sending.
+struct RequestBundleDetail: View {
+    let requests: [EmployeeRequest]
+    let canResubmit: (EmployeeRequest) -> Bool
+    let onResubmit: (EmployeeRequest) -> Void
+
+    /// "2 đơn đã duyệt · 1 đơn từ chối", only what there is.
+    private var result: String {
+        let parts: [(EmployeeRequestStatus, String)] = [
+            (.approved, "đã duyệt"), (.rejected, "từ chối"), (.pending, "chờ duyệt"), (.cancelled, "đã hủy"),
+        ]
+        return parts.compactMap { status, label in
+            let count = requests.filter { $0.status == status }.count
+            return count > 0 ? "\(count) đơn \(label)" : nil
+        }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(result).font(.headline).fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(requests.enumerated()), id: \.element.id) { index, request in
+                card(request, number: index + 1)
+            }
+        }
+    }
+
+    private func card(_ request: EmployeeRequest, number: Int) -> some View {
+        let members = request.groupMembers ?? []
+        let person = members.count > 1
+            ? members.map(\.fullName).joined(separator: ", ")
+            : [request.employee?.fullName, request.employee?.employeeCode].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: request.kind.icon).foregroundStyle(request.kind.color).frame(width: 24)
+                Text("\(number). \(request.kind.title)").font(.subheadline.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Text(request.status.title)
+                    .font(.caption.bold())
+                    .foregroundStyle(request.status.color)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(request.status.color.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+            if !person.isEmpty { Text(person).font(.caption).foregroundStyle(AppTheme.muted) }
+            Text("\(request.from.requestDateTimeText) – \(request.to.requestDateTimeText)").font(.caption).foregroundStyle(AppTheme.muted)
+            if !request.reason.isEmpty { Text(request.reason).font(.footnote) }
+            if let note = request.decisionNote, !note.isEmpty {
+                if request.status == .rejected { RequestRejectionNote(note: note) } else { Text(note).font(.caption).foregroundStyle(AppTheme.muted) }
+            }
+            if canResubmit(request) {
+                Button { onResubmit(request) } label: {
+                    Label("Tạo lại đơn này", systemImage: "arrow.clockwise")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(AppTheme.redText)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(AppTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
