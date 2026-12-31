@@ -765,6 +765,18 @@ final class EmployeeRequestStore: ObservableObject {
             .filter { seen.insert($0.groupId ?? $0.id).inserted }
     }
 
+    /// Everything sent together with `request`, decided or not, a group once,
+    /// in the order it was filled in; empty for a request sent alone. In a
+    /// group, the member that was opened stands for it.
+    func sending(of request: EmployeeRequest) -> [EmployeeRequest] {
+        guard let bundleId = request.bundleId else { return [] }
+        var seen = Set<String>()
+        let all = ([request] + requests + approvals)
+            .filter { $0.bundleId == bundleId && seen.insert($0.unitKey).inserted }
+            .sorted { $0.createdAt == $1.createdAt ? $0.from < $1.from : $0.createdAt < $1.createdAt }
+        return all.count > 1 ? all : []
+    }
+
     /// The user's own pending or approved requests, so the composer warns
     /// about an overlap with one of the same kind before sending. The server
     /// enforces the same rule; requests created for direct reports
@@ -1443,7 +1455,9 @@ struct RequestCard: View {
             Text(request.reason)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
-            if let note = request.decisionNote, !note.isEmpty { Label(note, systemImage: "text.bubble").font(.caption).foregroundStyle(readableNotificationText ? Color(uiColor: .label) : AppTheme.muted) }
+            if let note = request.decisionNote, !note.isEmpty, request.status == .rejected {
+                RequestRejectionNote(note: note)
+            } else if let note = request.decisionNote, !note.isEmpty { Label(note, systemImage: "text.bubble").font(.caption).foregroundStyle(readableNotificationText ? Color(uiColor: .label) : AppTheme.muted) }
             if canCancel && request.status == .pending { Button("Hủy đơn", role: .destructive, action: cancel).font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .trailing) }
             if resubmittable {
                 Label("Tạo lại đơn", systemImage: "arrow.clockwise")
@@ -5700,7 +5714,7 @@ struct RequestComposer: View {
 /// open "Chọn loại đơn" sheet, then the card after Làm chủ nhật is picked.
 /// `leave-several` taps "+" twice and goes back to the first request;
 /// `leave-decide` opens the approver's sheet with three made-up requests
-/// sent together.
+/// sent together, `leave-result` their creator's detail once decided.
 @MainActor
 enum RequestFormPreview {
     /// Opens the composer's "Chọn loại đơn" sheet (as a tap on the card).
@@ -5718,8 +5732,8 @@ enum RequestFormPreview {
         let parts = kindName.split(separator: "-", maxSplits: 1).map(String.init)
         guard let first = parts.first, let chosen = EmployeeRequestKind(rawValue: first) else { return }
         let extra = parts.count > 1 ? parts[1] : ""
-        if extra == "decide" {
-            presentDecision(presenter: presenter)
+        if extra == "decide" || extra == "result" {
+            presentDecision(presenter: presenter, decided: extra == "result")
             return
         }
         kind = chosen
@@ -5854,11 +5868,13 @@ enum RequestFormPreview {
         }
     }
 
-    private static func presentDecision(presenter: UIViewController) {
+    private static func presentDecision(presenter: UIViewController, decided: Bool) {
         func made(_ number: Int, _ kind: String, _ day: String, _ from: String, _ to: String) -> String {
-            """
-            {"id":"p\(number)","kind":"\(kind)","startsAt":"\(day)T\(from):00.000Z","endsAt":"\(day)T\(to):00.000Z",
-             "reason":"Lý do mẫu số \(number)","status":"pending","createdAt":"2027-01-02T01:00:00.00\(number)Z",
+            let status = !decided ? "pending" : number == 2 ? "rejected" : "approved"
+            let note = decided && number == 2 ? "\"decisionNote\":\"Hôm đó thiếu người làm\"," : ""
+            return """
+            {\(note)"id":"p\(number)","kind":"\(kind)","startsAt":"\(day)T\(from):00.000Z","endsAt":"\(day)T\(to):00.000Z",
+             "reason":"Lý do mẫu số \(number)","status":"\(status)","createdAt":"2027-01-02T01:00:00.00\(number)Z",
              "dueAt":"2027-01-02T05:00:00.000Z","autoApproved":false,"bundleId":"b",
              "employee":{"fullName":"Nhân viên Mẫu","employeeCode":"00000","department":"Bộ phận mẫu"}}
             """
@@ -5874,6 +5890,14 @@ enum RequestFormPreview {
             return VietnamTime.date(fromISO8601: text) ?? Date()
         }
         guard let requests = try? decoder.decode([EmployeeRequest].self, from: Data(json.utf8)), let first = requests.first else { return }
+        if decided {
+            let host = UIHostingController(rootView: RequestNotificationDetail(
+                request: first, together: requests, canResubmit: { $0.status == .rejected }
+            ))
+            presenter.present(host, animated: false)
+            runShots(in: host)
+            return
+        }
         let host = UIHostingController(rootView: RequestDecisionView(request: first, together: requests, refusing: ["p2"]) { _, _ in
             "Bản xem trước: không duyệt thật."
         })

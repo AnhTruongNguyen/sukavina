@@ -348,3 +348,91 @@ struct RequestBundlePicker: View {
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
+
+/// Why a request was refused, with a label so it is not read as its reason.
+struct RequestRejectionNote: View {
+    let note: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Lý do từ chối").font(.caption.weight(.bold)).foregroundStyle(AppTheme.redText)
+            Text(note).font(.footnote).foregroundStyle(.primary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(AppTheme.red.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// "Chi tiết N đơn": what became of each request of one sending.
+struct RequestBundleDetail: View {
+    let requests: [EmployeeRequest]
+    let canResubmit: (EmployeeRequest) -> Bool
+    let onResubmit: (EmployeeRequest) -> Void
+
+    /// "2 đơn đã duyệt · 1 đơn từ chối", only what there is.
+    private var result: String {
+        let parts: [(EmployeeRequestStatus, String)] = [
+            (.approved, "đã duyệt"), (.rejected, "từ chối"), (.pending, "chờ duyệt"), (.cancelled, "đã hủy"),
+        ]
+        return parts.compactMap { status, label in
+            let count = requests.filter { $0.status == status }.count
+            return count > 0 ? "\(count) đơn \(label)" : nil
+        }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(result).font(.headline).fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(requests.enumerated()), id: \.element.id) { index, request in
+                card(request, number: index + 1)
+            }
+        }
+    }
+
+    private func card(_ request: EmployeeRequest, number: Int) -> some View {
+        let members = request.groupMembers ?? []
+        let person = members.count > 1
+            ? members.map(\.fullName).joined(separator: ", ")
+            : [request.employee?.fullName, request.employee?.employeeCode].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: request.kind.icon).foregroundStyle(request.kind.color).frame(width: 24)
+                Text("\(number). \(request.kind.title)").font(.subheadline.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Text(request.status.title)
+                    .font(.caption.bold())
+                    .foregroundStyle(request.status.color)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(request.status.color.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+            if !person.isEmpty { Text(person).font(.caption).foregroundStyle(AppTheme.muted) }
+            Text("\(request.from.requestDateTimeText) – \(request.to.requestDateTimeText)").font(.caption).foregroundStyle(AppTheme.muted)
+            if !request.reason.isEmpty { Text(request.reason).font(.footnote) }
+            if let note = request.decisionNote, !note.isEmpty {
+                if request.status == .rejected { RequestRejectionNote(note: note) } else { Text(note).font(.caption).foregroundStyle(AppTheme.muted) }
+            }
+            if canResubmit(request) {
+                Button { onResubmit(request) } label: {
+                    Label("Tạo lại đơn này", systemImage: "arrow.clockwise")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(AppTheme.redText)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(AppTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}

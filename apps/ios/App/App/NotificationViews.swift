@@ -168,7 +168,10 @@ struct NotificationsView: View {
                 }) { request in
                     RequestNotificationDetail(
                         request: request,
-                        onResubmit: requestStore.canResubmit(request) ? { pendingResubmit = request } : nil
+                        onResubmit: requestStore.canResubmit(request) ? { pendingResubmit = request } : nil,
+                        together: requestStore.sending(of: request),
+                        canResubmit: { requestStore.canResubmit($0) },
+                        resubmit: { pendingResubmit = $0 }
                     )
                 }
                 .sheet(item: $resubmitting) { request in
@@ -1007,9 +1010,19 @@ struct RequestNotificationDetail: View {
     let request: EmployeeRequest
     /// Set for the user's own rejected request: tapping the card sends it again.
     var onResubmit: (() -> Void)? = nil
+    /// Everything sent together with it: the notification is about all.
+    var together: [EmployeeRequest] = []
+    /// The user's own rejected ones of `together` can be sent again.
+    var canResubmit: (EmployeeRequest) -> Bool = { _ in false }
+    var resubmit: (EmployeeRequest) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @ViewBuilder private var card: some View {
-        if let onResubmit {
+        if !together.isEmpty {
+            RequestBundleDetail(requests: together, canResubmit: canResubmit) { request in
+                resubmit(request)
+                dismiss()
+            }
+        } else if let onResubmit {
             Button {
                 onResubmit()
                 dismiss()
@@ -1021,7 +1034,7 @@ struct RequestNotificationDetail: View {
             RequestCard(request: request, canCancel: false, readableNotificationText: true, cancel: {})
         }
     }
-    var body: some View { NavigationStack { ScrollView(showsIndicators: false) { VStack(alignment: .leading, spacing: 18) { card; if request.autoApproved { Label("Tự động duyệt", systemImage: "checkmark.seal.fill").foregroundStyle(.green) } }.padding(20) }.background(AppTheme.ink.ignoresSafeArea()).navigationTitle("Chi tiết đơn").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Đóng") { dismiss() } } } } }
+    var body: some View { NavigationStack { ScrollView(showsIndicators: false) { VStack(alignment: .leading, spacing: 18) { card; if together.isEmpty && request.autoApproved { Label("Tự động duyệt", systemImage: "checkmark.seal.fill").foregroundStyle(.green) } }.padding(20) }.background(AppTheme.ink.ignoresSafeArea()).navigationTitle(together.isEmpty ? "Chi tiết đơn" : "Chi tiết \(together.count) đơn").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Đóng") { dismiss() } } } } }
 }
 
 struct ArticleDetailView: View {
