@@ -144,6 +144,11 @@ struct RequestDraftContext {
 /// Under the title of the SwiftUI form: "+", and one chip for each request
 /// once there are several.
 struct RequestCardsBar: View {
+    /// The request on screen: a solid chip, dark enough for small white text
+    /// in light and dark mode.
+    static let activeRed = UIColor(red: 208 / 255, green: 32 / 255, blue: 43 / 255, alpha: 1)
+    static let activeWarning = UIColor(red: 1, green: 213 / 255, blue: 79 / 255, alpha: 1)
+
     let cards: [RequestDraft]
     let activeID: UUID
     let problems: [String?]
@@ -162,7 +167,10 @@ struct RequestCardsBar: View {
                                 chip(card, number: index + 1, problem: problems.indices.contains(index) ? problems[index] : nil)
                             }
                         }
-                        .padding(1)
+                        // Room for the chosen chip's shadow.
+                        .padding(.horizontal, 2)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
                     }
                     .onAppear { proxy.scrollTo(activeID) }
                     .onValueChange(of: activeID) { _, id in proxy.scrollTo(id) }
@@ -196,12 +204,13 @@ struct RequestCardsBar: View {
             Button { select(number - 1) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        Text("Đơn \(number)").font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                        if active { Image(systemName: "pencil").font(.caption.weight(.bold)).foregroundStyle(.white) }
+                        Text("Đơn \(number)").font(.subheadline.weight(.bold)).foregroundStyle(active ? Color.white : Color.primary)
                         if problem != nil {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
+                            Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(active ? Color(uiColor: Self.activeWarning) : Color.orange)
                         }
                     }
-                    Text(card.summary).font(.caption).foregroundStyle(AppTheme.muted)
+                    Text(card.summary).font(.caption).foregroundStyle(active ? Color.white : AppTheme.muted)
                 }
                 .fixedSize()
                 .padding(.leading, 12)
@@ -216,7 +225,7 @@ struct RequestCardsBar: View {
             Button { remove(number - 1) } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(AppTheme.muted)
+                    .foregroundStyle(active ? Color.white : AppTheme.muted)
                     .frame(width: 40)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -224,12 +233,13 @@ struct RequestCardsBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Bỏ đơn \(number)")
         }
-        .background(AppTheme.card)
+        .background(active ? Color(uiColor: Self.activeRed) : AppTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(active ? AppTheme.red : Color.primary.opacity(0.08), lineWidth: active ? 1.5 : 0.75)
+                .strokeBorder(active ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.75)
         }
+        .shadow(color: active ? Color(uiColor: Self.activeRed).opacity(0.35) : Color.clear, radius: 4, y: 2)
         .id(card.id)
     }
 }

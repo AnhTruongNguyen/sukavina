@@ -2664,15 +2664,16 @@ private final class LegacyRequestCardsView: UIView {
     }
 
     private func chip(_ card: RequestDraft, index: Int, active: Bool, problem: String?, enabled: Bool) -> UIView {
-        let number = LegacyRequestStyle.label("Đơn \(index + 1)", LegacyRequestStyle.font(.subheadline, .bold), color: .label, lines: 1)
+        let number = LegacyRequestStyle.label("Đơn \(index + 1)", LegacyRequestStyle.font(.subheadline, .bold), color: active ? .white : .label, lines: 1)
         let title = UIStackView(arrangedSubviews: [number])
+        if active { title.insertArrangedSubview(LegacyRequestStyle.symbol("pencil", .caption1, weight: .bold, color: .white), at: 0) }
         title.spacing = 5
         title.alignment = .center
         if problem != nil {
-            title.addArrangedSubview(LegacyRequestStyle.symbol("exclamationmark.triangle.fill", .caption2, weight: .regular, color: .systemOrange))
+            title.addArrangedSubview(LegacyRequestStyle.symbol("exclamationmark.triangle.fill", .caption2, weight: .regular, color: active ? RequestCardsBar.activeWarning : .systemOrange))
         }
         title.addArrangedSubview(LegacyRequestStyle.spacer())
-        let summary = LegacyRequestStyle.label(card.summary, LegacyRequestStyle.font(.caption1), color: LegacyRequestStyle.muted, lines: 1)
+        let summary = LegacyRequestStyle.label(card.summary, LegacyRequestStyle.font(.caption1), color: active ? .white : LegacyRequestStyle.muted, lines: 1)
         let texts = UIStackView(arrangedSubviews: [title, summary])
         texts.axis = .vertical
         texts.spacing = 2
@@ -2687,17 +2688,15 @@ private final class LegacyRequestCardsView: UIView {
         open.addAction(UIAction { [weak self] _ in self?.onSelect(index) }, for: .touchUpInside)
         let remove = UIButton(type: .system)
         remove.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption1).applying(UIImage.SymbolConfiguration(weight: .bold))), for: .normal)
-        remove.tintColor = LegacyRequestStyle.muted
+        remove.tintColor = active ? .white : LegacyRequestStyle.muted
         remove.isEnabled = enabled
         remove.accessibilityLabel = "Bỏ đơn \(index + 1)"
         remove.addAction(UIAction { [weak self] _ in self?.onRemove(index) }, for: .touchUpInside)
         let row = UIStackView(arrangedSubviews: [open, remove])
-        row.backgroundColor = LegacyRequestStyle.card
+        // The request on screen: solid red with a pencil, as on iOS 18+.
+        row.backgroundColor = active ? RequestCardsBar.activeRed : LegacyRequestStyle.card
         row.layer.cornerRadius = 14
         row.layer.cornerCurve = .continuous
-        // Red reads the same in light and dark mode; the others have none.
-        row.layer.borderWidth = active ? 1.5 : 0
-        row.layer.borderColor = LegacyRequestStyle.red.cgColor
         NSLayoutConstraint.activate([
             texts.topAnchor.constraint(equalTo: open.topAnchor, constant: 7),
             texts.bottomAnchor.constraint(equalTo: open.bottomAnchor, constant: -7),
