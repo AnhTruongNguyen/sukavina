@@ -1,0 +1,295 @@
+import SwiftUI
+
+// Several requests filled in at once ("+" in "Tạo đơn mới") and sent
+// together: the approver gets one notification and decides them at once.
+// Both forms (SwiftUI on iOS 18+, UIKit on iOS 16/17) keep their cards as
+// `RequestDraft`s and check and send them through `RequestDraftContext`.
+
+/// One request being filled in.
+struct RequestDraft: Identifiable {
+    var id = UUID()
+    var kind: EmployeeRequestKind
+    var from: Date
+    var to: Date
+    /// The day of Đi trễ / Về sớm.
+    var day: Date
+    var reason: String
+    /// The day of Xác nhận giờ công, and its punches once loaded.
+    var attendanceDate: Date
+    var attendanceDay: AttendanceDay?
+    var destination: String
+    var transport: String
+    var distanceText: String
+    var lunch: Bool
+    var dinner: Bool
+    var durationMinutes: Int
+    var breakMinutes: Int
+    var recipients: Set<String>
+    var hasChosenManagedEmployee = false
+    var approverID: String?
+
+    /// "Xin nghỉ · 05/01"
+    var summary: String {
+        let shown: Date
+        switch kind {
+        case .attendance: shown = attendanceDate
+        case .late, .early: shown = day
+        default: shown = from
+        }
+        return "\(kind.title) · \(VietnamTime.dayMonth.string(from: shown))"
+    }
+
+    /// "+": the same content on a card of its own.
+    func copy() -> RequestDraft {
+        var copy = self
+        copy.id = UUID()
+        return copy
+    }
+}
+
+/// What checking and sending a draft needs besides the draft itself.
+struct RequestDraftContext {
+    let employees: [ManagedRequestEmployee]
+    let loaded: Bool
+    let approvers: ApproverChoices
+    let existing: [RequestFormRules.ExistingRequest]
+    let workStart: String?
+    let workEnd: String?
+    let superAdmin: Bool
+
+    @MainActor
+    init(session: SessionStore, loaded: Bool, workStart: String?, workEnd: String?) {
+        let store = session.requests
+        employees = store.managedEmployees
+        self.loaded = loaded
+        approvers = store.directory.approverChoices
+        existing = store.activeOwnRequests(employeeCode: session.profile?.employeeCode)
+        self.workStart = workStart
+        self.workEnd = workEnd
+        superAdmin = session.profile?.accountType == "SUPER_ADMIN"
+    }
+
+    /// The times as sent: Đi trễ / Về sớm follow the shift of the chosen day.
+    func dates(of draft: RequestDraft) -> (start: Date, end: Date) {
+        RequestFormRules.submissionDates(
+            kind: draft.kind.form, start: draft.from, end: draft.to, day: draft.day,
+            durationMinutes: draft.durationMinutes, workStart: workStart, workEnd: workEnd,
+            calendar: VietnamTime.calendar
+        )
+    }
+
+    /// What each card still needs, nil when it can be sent.
+    func problems(of drafts: [RequestDraft]) -> [String?] {
+        let items = drafts.map { draft -> RequestFormRules.BundleItem in
+            let dates = dates(of: draft)
+            return RequestFormRules.BundleItem(
+                kind: draft.kind.form, start: dates.start, end: dates.end,
+                people: loaded ? draft.recipients : nil
+            )
+        }
+        return drafts.indices.map { index in
+            problem(of: drafts[index]) ?? RequestFormRules.bundleClashMessage(items, at: index)
+        }
+    }
+
+    private func problem(of draft: RequestDraft) -> String? {
+        let dates = dates(of: draft)
+        return RequestFormRules.missingRequirement(
+            RequestFormRules.Draft(
+                kind: draft.kind.form,
+                reason: draft.reason,
+                destination: draft.destination,
+                transport: draft.transport,
+                distanceText: draft.distanceText,
+                durationMinutesText: Double(draft.durationMinutes),
+                start: dates.start,
+                end: dates.end,
+                recipientsLoaded: loaded,
+                selectedRecipientCount: draft.recipients.count,
+                existingRequests: existing,
+                includesSelf: !loaded || employees.contains { $0.isSelf && draft.recipients.contains($0.id) },
+                breakMinutes: RequestFormRules.sentBreakMinutes(kind: draft.kind.form, minutes: draft.breakMinutes),
+                now: Date(),
+                superAdmin: superAdmin
+            ),
+            calendar: VietnamTime.calendar
+        )
+    }
+
+    func body(of draft: RequestDraft) -> RequestBody {
+        let dates = dates(of: draft)
+        let reason = draft.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Business fields only for Công tác.
+        let business = RequestFormRules.businessFields(
+            kind: draft.kind.form, destination: draft.destination, transport: draft.transport,
+            distanceText: draft.distanceText, lunchMeal: draft.lunch, dinnerMeal: draft.dinner
+        )
+        let offered = approvers.offered(employees: employees, selected: draft.recipients)
+        let approver = offered.first { $0.id == draft.approverID } ?? offered.first
+        return RequestBody.make(
+            kind: draft.kind, from: dates.start, to: dates.end,
+            reason: draft.kind.form.usesDuration
+                ? RequestFormRules.durationReason(kindTitle: draft.kind.title, minutes: draft.durationMinutes, reason: reason)
+                : reason,
+            destination: business.destination, transport: business.transport,
+            distanceKm: business.distanceKm, expense: nil,
+            lunchMeal: business.lunchMeal, dinnerMeal: business.dinnerMeal,
+            employeeIds: loaded ? Array(draft.recipients) : nil,
+            breakMinutes: draft.breakMinutes,
+            approverEmployeeId: approver.flatMap { $0.isDefault ? nil : $0.id }
+        )
+    }
+}
+
+/// Under the title of the SwiftUI form: "+", and one chip for each request
+/// once there are several.
+struct RequestCardsBar: View {
+    let cards: [RequestDraft]
+    let activeID: UUID
+    let problems: [String?]
+    let enabled: Bool
+    let select: (Int) -> Void
+    let remove: (Int) -> Void
+    let add: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if cards.count > 1 {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                                chip(card, number: index + 1, problem: problems.indices.contains(index) ? problems[index] : nil)
+                            }
+                        }
+                        .padding(1)
+                    }
+                    .onAppear { proxy.scrollTo(activeID) }
+                    .onValueChange(of: activeID) { _, id in proxy.scrollTo(id) }
+                }
+            }
+            if cards.count < RequestFormRules.maxBundle {
+                Button(action: add) {
+                    Label(cards.count > 1 ? "Thêm đơn" : "Thêm đơn giống đơn này", systemImage: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.redText)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(AppTheme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            if cards.count > 1 {
+                Text("Mỗi đơn sửa riêng được. Bấm gửi một lần là gửi cả \(cards.count) đơn.")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .disabled(!enabled)
+    }
+
+    private func chip(_ card: RequestDraft, number: Int, problem: String?) -> some View {
+        let active = card.id == activeID
+        return HStack(spacing: 0) {
+            Button { select(number - 1) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text("Đơn \(number)").font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                        if problem != nil {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
+                        }
+                    }
+                    Text(card.summary).font(.caption).foregroundStyle(AppTheme.muted)
+                }
+                .fixedSize()
+                .padding(.leading, 12)
+                .padding(.vertical, 7)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Đơn \(number)")
+            .accessibilityValue(problem.map { "\(card.summary), cần sửa: \($0)" } ?? card.summary)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            Button { remove(number - 1) } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(AppTheme.muted)
+                    .frame(width: 40)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Bỏ đơn \(number)")
+        }
+        .background(AppTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(active ? AppTheme.red : Color.primary.opacity(0.08), lineWidth: active ? 1.5 : 0.75)
+        }
+        .id(card.id)
+    }
+}
+
+/// "Xử lý đơn": the requests sent together that still wait. A tap shows one
+/// of them; the choice below decides all of them or only that one.
+struct RequestBundlePicker: View {
+    let requests: [EmployeeRequest]
+    @Binding var shownID: String
+    @Binding var whole: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(requests.count) đơn gửi cùng lúc, đang chờ duyệt").font(.headline)
+            ForEach(Array(requests.enumerated()), id: \.element.id) { index, request in
+                row(request, number: index + 1)
+            }
+            Picker("Phạm vi", selection: $whole) {
+                Text("Cả \(requests.count) đơn").tag(true)
+                Text("Chỉ đơn đang chọn").tag(false)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private func row(_ request: EmployeeRequest, number: Int) -> some View {
+        let shown = request.id == shownID
+        let people = (request.groupMembers ?? []).filter { $0.status == "pending" }.count
+        return Button { shownID = request.id } label: {
+            HStack(spacing: 10) {
+                Image(systemName: request.kind.icon)
+                    .foregroundStyle(request.kind.color)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(number). \(request.kind.title)" + (people > 1 ? " · \(people) người" : ""))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text("\(request.from.requestDateTimeText) – \(request.to.requestDateTimeText)")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                if shown {
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(AppTheme.redText)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(AppTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(shown ? AppTheme.red : Color.primary.opacity(0.08), lineWidth: shown ? 1.5 : 0.75)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(shown ? .isSelected : [])
+    }
+}
