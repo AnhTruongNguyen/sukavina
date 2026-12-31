@@ -729,7 +729,7 @@ jobs:
   no-runner-check:
     name: Check for jobs GitHub found no Mac for
     needs: [shared-logic-tests, archive-and-upload]
-    if: ${{ always() && !cancelled() && inputs.retry_of == '' && contains(needs.*.result, 'failure') && github.run_attempt <= 3 }}
+    if: ${{ always() && !cancelled() && inputs.retry_of == '' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && github.run_attempt <= 3 }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -747,7 +747,7 @@ jobs:
           REPO="$GITHUB_REPOSITORY"
           NO_RUNNER=""
           for JOB in $(gh api --paginate "repos/$REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .id'); do
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id'); do
             MESSAGES="$(gh api "repos/$REPO/check-runs/$JOB/annotations" --jq '.[].message' || true)"
             if [[ "$MESSAGES" == *"not acquired by Runner"* ]]; then
               NO_RUNNER="$NO_RUNNER, $(gh api "repos/$REPO/actions/jobs/$JOB" --jq .name)"
