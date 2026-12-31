@@ -248,8 +248,22 @@ final class CrashWalkTests: XCTestCase {
                 }
                 pause(1); check("Người duyệt đơn: menu closed")
             }
+            severalRequests()
             close()
             check("Tạo đơn mới: closed")
+        }
+    }
+
+    /// "+" (since 2026-12-31): two copies, back to the first, then both
+    /// removed again, so the form closes as an ordinary one. Nothing is sent.
+    private func severalRequests() {
+        app.swipeDown(); app.swipeDown()
+        guard tapIfPresent("Thêm đơn giống đơn này", exactButtonOnly: true) else { return }
+        check("Nhiều đơn: 2 đơn")
+        if tapIfPresent("Thêm đơn", exactButtonOnly: true) { check("Nhiều đơn: 3 đơn") }
+        if tapIfPresent("Đơn 1", exactButtonOnly: true) { check("Nhiều đơn: back to đơn 1") }
+        for number in [1, 1] where tapIfPresent("Bỏ đơn \(number)", exactButtonOnly: true) {
+            check("Nhiều đơn: one removed")
         }
     }
 

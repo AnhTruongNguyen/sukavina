@@ -459,6 +459,60 @@ enum RequestFormRules {
         return "Trùng giờ với đơn \(shortName(storedKind: request.kind)) \(time) (\(status))."
     }
 
+    // MARK: Several requests sent together
+
+    /// The server's limit for one sending.
+    static let maxBundle = 20
+
+    /// One of the requests filled in together ("+"), as it will be sent.
+    struct BundleItem: Equatable {
+        var kind: RequestFormKind
+        var start: Date
+        var end: Date
+        /// nil: for the user only.
+        var people: Set<String>?
+    }
+
+    /// The 1-based number of an earlier request of the same sending with the
+    /// same stored kind, someone in common and shared time: the server would
+    /// refuse the later one. A fresh copy always has one, so the form asks
+    /// for another time at once.
+    static func bundleClash(_ items: [BundleItem], at index: Int) -> Int? {
+        guard items.indices.contains(index) else { return nil }
+        let item = items[index]
+        for earlier in 0..<index {
+            let other = items[earlier]
+            if let mine = item.people, let theirs = other.people, mine.isDisjoint(with: theirs) { continue }
+            let existing = ExistingRequest(kind: storedKind(other.kind), start: other.start, end: other.end, approved: false)
+            if overlappingRequest(kind: item.kind, start: item.start, end: item.end, existing: [existing]) != nil {
+                return earlier + 1
+            }
+        }
+        return nil
+    }
+
+    static func bundleClashMessage(_ items: [BundleItem], at index: Int) -> String? {
+        bundleClash(items, at: index).map { "Trùng giờ với Đơn \($0), vui lòng đổi ngày giờ." }
+    }
+
+    /// The one warning over "Gửi đơn": the first request with a problem,
+    /// named by its number when there are several.
+    static func bundleWarning(_ problems: [String?]) -> String? {
+        for (index, problem) in problems.enumerated() {
+            guard let problem else { continue }
+            return problems.count > 1 ? "Đơn \(index + 1): \(problem)" : problem
+        }
+        return nil
+    }
+
+    /// "Đơn 2: Trùng giờ…" from the server is about the request at index 1.
+    static func bundleIndex(inError message: String) -> Int? {
+        guard message.hasPrefix("Đơn "), let colon = message.firstIndex(of: ":") else { return nil }
+        let number = message[message.index(message.startIndex, offsetBy: 4)..<colon]
+        guard let value = Int(number), value > 0 else { return nil }
+        return value - 1
+    }
+
     /// What still blocks "Gửi đơn", or nil. One order on both iOS versions
     /// (the Android order, plus the iOS 17 duration and overtime checks).
     static func missingRequirement(_ draft: Draft, calendar: Calendar) -> String? {

@@ -157,7 +157,11 @@ struct NotificationsView: View {
                 .onValueChange(of: notificationRouter.pendingRoute) { _, _ in
                     Task { await openPendingAPNsRouteIfNeeded() }
                 }
-                .sheet(item: $reviewing) { request in RequestDecisionView(request: request) { approved, note in await requestStore.decide(token: session.token, id: request.id, approved: approved, note: note) } }
+                .sheet(item: $reviewing) { request in
+                    RequestDecisionView(request: request, together: requestStore.sentTogether(with: request)) { shown, approved, note, whole in
+                        await requestStore.decide(token: session.token, id: shown.id, approved: approved, note: note, bundle: whole)
+                    }
+                }
                 .sheet(item: $viewing, onDismiss: {
                     resubmitting = pendingResubmit
                     pendingResubmit = nil
@@ -169,36 +173,8 @@ struct NotificationsView: View {
                 }
                 .sheet(item: $resubmitting) { request in
                     // iOS 17: the UIKit form (the SwiftUI composer crashed there).
-                    PlatformRequestComposer(template: request) {
-                        kind,
-                        from,
-                        to,
-                        reason,
-                        destination,
-                        transport,
-                        distance,
-                        expense,
-                        lunchMeal,
-                        dinnerMeal,
-                        employeeIds,
-                        breakMinutes,
-                        approverEmployeeId in
-                        await requestStore.submit(
-                            token: session.token,
-                            kind: kind,
-                            from: from,
-                            to: to,
-                            reason: reason,
-                            destination: destination,
-                            transport: transport,
-                            distanceKm: distance,
-                            expense: expense,
-                            lunchMeal: lunchMeal,
-                            dinnerMeal: dinnerMeal,
-                            employeeIds: employeeIds,
-                            breakMinutes: breakMinutes,
-                            approverEmployeeId: approverEmployeeId
-                        )
+                    PlatformRequestComposer(template: request) { bodies in
+                        await requestStore.submit(token: session.token, bodies: bodies)
                     }
                 }
                 .sheet(item: $meetingNotification) { notification in MeetingNotificationDetail(notification: notification) }
@@ -394,6 +370,8 @@ struct NotificationsView: View {
                     // A pending approval notification goes to its approver.
                     if item.type == "request_pending" && fetched.status == .pending {
                         reviewing = fetched
+                    } else if item.type == "request_pending", let waiting = requestStore.sentTogether(with: fetched).first {
+                        reviewing = waiting
                     } else {
                         viewing = fetched
                     }
@@ -412,7 +390,10 @@ struct NotificationsView: View {
     private func presentRequest(for item: RequestNotification, allowViewingPending: Bool) -> Bool {
         guard let id = item.requestId else { return false }
         if item.type == "request_pending" {
-            if let request = requestStore.approvals.first(where: { $0.id == id && $0.status == .pending }) {
+            // Sent together with others: the one the notification names may
+            // be decided or cancelled while the rest still wait.
+            if let request = requestStore.approvals.first(where: { $0.id == id && $0.status == .pending })
+                ?? requestStore.request(id: id).flatMap({ requestStore.sentTogether(with: $0).first }) {
                 reviewing = request
                 return true
             }

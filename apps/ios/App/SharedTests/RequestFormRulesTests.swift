@@ -663,4 +663,46 @@ final class RequestFormRulesTests: XCTestCase {
         late.superAdmin = true
         XCTAssertNil(RequestFormRules.missingRequirement(late, calendar: calendar))
     }
+
+    private func item(_ kind: RequestFormKind, day: Int, from: Int = 8, to: Int = 16, people: Set<String>? = nil) throws -> RequestFormRules.BundleItem {
+        RequestFormRules.BundleItem(
+            kind: kind,
+            start: try date(String(format: "2027-01-%02dT%02d:00:00+07:00", day, from)),
+            end: try date(String(format: "2027-01-%02dT%02d:00:00+07:00", day, to)),
+            people: people
+        )
+    }
+
+    func testAFreshCopyClashesWithItsOriginal() throws {
+        XCTAssertNil(RequestFormRules.bundleClash([try item(.leave, day: 5)], at: 0))
+        let copies = [try item(.leave, day: 5), try item(.leave, day: 5)]
+        XCTAssertNil(RequestFormRules.bundleClash(copies, at: 0))
+        XCTAssertEqual(RequestFormRules.bundleClash(copies, at: 1), 1)
+        XCTAssertEqual(RequestFormRules.bundleClashMessage(copies, at: 1), "Trùng giờ với Đơn 1, vui lòng đổi ngày giờ.")
+        XCTAssertEqual(RequestFormRules.bundleClash([try item(.leave, day: 5), try item(.leave, day: 6), try item(.leave, day: 6)], at: 2), 2)
+        XCTAssertNil(RequestFormRules.bundleClash(copies, at: 2))
+    }
+
+    func testAnotherDayKindOrPersonDoesNotClash() throws {
+        XCTAssertNil(RequestFormRules.bundleClash([try item(.leave, day: 5), try item(.leave, day: 6)], at: 1))
+        XCTAssertNil(RequestFormRules.bundleClash([try item(.leave, day: 5), try item(.gate, day: 5)], at: 1))
+        XCTAssertNil(RequestFormRules.bundleClash([try item(.leave, day: 5, people: ["a"]), try item(.leave, day: 5, people: ["b"])], at: 1))
+        XCTAssertEqual(RequestFormRules.bundleClash([try item(.leave, day: 5, people: ["a", "b"]), try item(.leave, day: 5, people: ["b"])], at: 1), 1)
+        // Touching times are allowed; Làm ca đêm counts as Tăng ca.
+        XCTAssertNil(RequestFormRules.bundleClash([try item(.overtime, day: 5, to: 16), try item(.overtime, day: 5, from: 16, to: 18)], at: 1))
+        XCTAssertEqual(RequestFormRules.bundleClash([try item(.overtime, day: 5), try item(.night, day: 5)], at: 1), 1)
+    }
+
+    func testTheWarningNamesTheRequestOnlyWhenThereAreSeveral() {
+        XCTAssertNil(RequestFormRules.bundleWarning([nil, nil]))
+        XCTAssertEqual(RequestFormRules.bundleWarning(["Thiếu lý do."]), "Thiếu lý do.")
+        XCTAssertEqual(RequestFormRules.bundleWarning([nil, "Thiếu lý do.", "Khác"]), "Đơn 2: Thiếu lý do.")
+    }
+
+    func testReadsWhichRequestAServerErrorIsAbout() {
+        XCTAssertEqual(RequestFormRules.bundleIndex(inError: "Đơn 2: Trùng giờ với đơn xin nghỉ."), 1)
+        XCTAssertNil(RequestFormRules.bundleIndex(inError: "Đơn đã được xử lý"))
+        XCTAssertNil(RequestFormRules.bundleIndex(inError: "Đơn này: không gửi được"))
+        XCTAssertNil(RequestFormRules.bundleIndex(inError: "Không gửi được đơn."))
+    }
 }

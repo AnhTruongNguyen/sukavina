@@ -563,6 +563,9 @@ struct EmployeeRequest: Codable, Identifiable, Equatable {
     /// superior. Older servers send none of these.
     let groupId: String?
     let groupMembers: [GroupMember]?
+    /// Requests filled in and sent together ("+", servers from 2026-12-31):
+    /// the approver may decide all of them at once.
+    let bundleId: String?
     let createdBy: EmployeeSummary?
     // Business-trip details, used to prefill a resubmitted request.
     let businessDestination: String?
@@ -579,7 +582,7 @@ struct EmployeeRequest: Codable, Identifiable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, reason, status, createdAt, dueAt, decisionNote, autoApproved, employee
-        case groupId, groupMembers, createdBy
+        case groupId, groupMembers, bundleId, createdBy
         case storedKind = "kind"
         case sundayWork, nightWork, flexibleOvertime, breakMinutes
         case businessDestination, businessTransport, businessDistanceKm, businessExpense, businessLunchMeal, businessDinnerMeal
@@ -684,7 +687,14 @@ struct ApproverChoices: Decodable, Equatable {
     }
 }
 private struct BatchCreatedRequests: Codable { let requests: [EmployeeRequest] }
-struct RequestDecisionBody: Encodable { let status: String; let note: String? }
+private struct RequestBundleBody: Encodable { let requests: [RequestBody] }
+struct RequestDecisionBody: Encodable {
+    let status: String
+    let note: String?
+    /// true: every request sent together with this one that still waits.
+    /// Left out (nil) for this request alone.
+    var bundle: Bool? = nil
+}
 
 /// The manager's directory alone, for views that need nothing else (the
 /// request composer, the meal sheet). Observing all of EmployeeRequestStore
@@ -740,6 +750,18 @@ final class EmployeeRequestStore: ObservableObject {
 
     /// An approval assigned to this user that still awaits a decision.
     func isPendingApproval(_ id: String) -> Bool { pendingApprovalIDs.contains(id) }
+
+    /// The requests sent together with this one that still wait for this
+    /// approver, a group once, in the order they were filled in. Empty for
+    /// a request sent alone.
+    func sentTogether(with request: EmployeeRequest) -> [EmployeeRequest] {
+        guard let bundleId = request.bundleId else { return [] }
+        var seen = Set<String>()
+        return approvals
+            .filter { $0.bundleId == bundleId && $0.status == .pending }
+            .sorted { $0.createdAt == $1.createdAt ? $0.from < $1.from : $0.createdAt < $1.createdAt }
+            .filter { seen.insert($0.groupId ?? $0.id).inserted }
+    }
 
     /// The user's own pending or approved requests, so the composer warns
     /// about an overlap with one of the same kind before sending. The server
@@ -1049,24 +1071,24 @@ final class EmployeeRequestStore: ObservableObject {
         }
     }
 
-    /// Nil on success, otherwise the message to show in the form (which stays open).
-    func submit(token: String?, kind: EmployeeRequestKind, from: Date, to: Date, reason: String, destination: String? = nil, transport: String? = nil, distanceKm: Double? = nil, expense: Double? = nil, lunchMeal: Bool? = nil, dinnerMeal: Bool? = nil, employeeIds: [String]? = nil, breakMinutes: Int? = nil, approverEmployeeId: String? = nil) async -> String? {
+    /// Nil on success, otherwise the message to show in the form (which
+    /// stays open). Several requests ("+") are sent together, all or none.
+    func submit(token: String?, bodies: [RequestBody]) async -> String? {
         guard let token else { return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }
+        guard let body = bodies.first else { return nil }
         do {
             loadTask?.cancel()
             loadTask = nil
             loadTaskID = nil
-            // The single and the batch (employeeIds) endpoint get the same
-            // body; breakMinutes only for Làm chủ nhật and Làm ca đêm.
-            let body = RequestBody.make(
-                kind: kind, from: from, to: to, reason: reason,
-                destination: destination, transport: transport, distanceKm: distanceKm,
-                expense: expense, lunchMeal: lunchMeal, dinnerMeal: dinnerMeal,
-                employeeIds: employeeIds, breakMinutes: breakMinutes,
-                approverEmployeeId: approverEmployeeId
-            )
             let created: [EmployeeRequest]
-            if employeeIds != nil {
+            if bodies.count > 1 {
+                let result: BatchCreatedRequests = try await APIClient.shared.request(
+                    "me/requests/bundle", method: "POST", token: token, body: RequestBundleBody(requests: bodies)
+                )
+                created = result.requests
+            } else if body.employeeIds != nil {
+                // The single and the batch (employeeIds) endpoint get the
+                // same body.
                 let result: BatchCreatedRequests = try await APIClient.shared.request(
                     "me/requests/batch", method: "POST", token: token, body: body
                 )
@@ -1119,7 +1141,7 @@ final class EmployeeRequestStore: ObservableObject {
     }
 
     /// Nil on success, otherwise the message to show in the decision sheet.
-    func decide(token: String?, id: String, approved: Bool, note: String) async -> String? {
+    func decide(token: String?, id: String, approved: Bool, note: String, bundle: Bool = false) async -> String? {
         guard let token else { return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }
         do {
             loadTask?.cancel()
@@ -1131,7 +1153,8 @@ final class EmployeeRequestStore: ObservableObject {
                 token: token,
                 body: RequestDecisionBody(
                     status: approved ? "approved" : "rejected",
-                    note: note.isEmpty ? nil : note
+                    note: note.isEmpty ? nil : note,
+                    bundle: bundle ? true : nil
                 )
             )
             if let index = approvals.firstIndex(where: { $0.id == id }) {
@@ -1143,6 +1166,9 @@ final class EmployeeRequestStore: ObservableObject {
             // members until the reload brings their new status.
             if let groupId = decided.groupId {
                 approvals.removeAll { $0.groupId == groupId && $0.id != decided.id && $0.status == .pending }
+            }
+            if bundle, let bundleId = decided.bundleId {
+                approvals.removeAll { $0.bundleId == bundleId && $0.id != decided.id && $0.status == .pending }
             }
             rebuildIndex()
             lastLoadedAt = Date()
@@ -1195,8 +1221,8 @@ struct RequestsView: View {
                 requestComposerSheet(template: request)
             }
             .sheet(item: $reviewing) { request in
-                RequestDecisionView(request: request) { approved, note in
-                    await store.decide(token: session.token, id: request.id, approved: approved, note: note)
+                RequestDecisionView(request: request, together: store.sentTogether(with: request)) { shown, approved, note, whole in
+                    await store.decide(token: session.token, id: shown.id, approved: approved, note: note, bundle: whole)
                 }
             }
             .alert(item: $cancelling) { request in
@@ -1351,7 +1377,7 @@ struct RequestsView: View {
                     ForEach(requests) { request in
                         if store.isPendingApproval(request.id) {
                             Button { reviewing = request } label: {
-                                RequestCard(request: request, canCancel: false, cancel: {})
+                                RequestCard(request: request, canCancel: false, sentWith: store.sentTogether(with: request).count, cancel: {})
                             }
                             .buttonStyle(.plain)
                         } else if store.canResubmit(request) {
@@ -1376,27 +1402,8 @@ struct RequestsView: View {
         PlatformRequestComposer(template: template, submit: submitRequest)
     }
 
-    private func submitRequest(
-        kind: EmployeeRequestKind,
-        from: Date,
-        to: Date,
-        reason: String,
-        destination: String?,
-        transport: String?,
-        distance: Double?,
-        expense: Double?,
-        lunchMeal: Bool?,
-        dinnerMeal: Bool?,
-        employeeIds: [String]?,
-        breakMinutes: Int?,
-        approverEmployeeId: String?
-    ) async -> String? {
-        await store.submit(
-            token: session.token, kind: kind, from: from, to: to, reason: reason,
-            destination: destination, transport: transport, distanceKm: distance,
-            expense: expense, lunchMeal: lunchMeal, dinnerMeal: dinnerMeal, employeeIds: employeeIds,
-            breakMinutes: breakMinutes, approverEmployeeId: approverEmployeeId
-        )
+    private func submitRequest(_ bodies: [RequestBody]) async -> String? {
+        await store.submit(token: session.token, bodies: bodies)
     }
 }
 
@@ -1408,6 +1415,8 @@ struct RequestCard: View {
     // Only request cards presented from Notifications use high-contrast
     // white/black body text; other tabs keep their established appearance.
     var readableNotificationText = false
+    /// How many requests sent together with this one still wait.
+    var sentWith = 0
     let cancel: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -1422,6 +1431,12 @@ struct RequestCard: View {
             }
 
             requestPeriod
+            if sentWith > 1 {
+                Label("Gửi cùng \(sentWith) đơn, bấm để duyệt chung", systemImage: "square.stack.3d.up")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let groupText {
                 Label(groupText, systemImage: "person.3.fill")
                     .font(.subheadline)
@@ -1591,19 +1606,43 @@ extension Date {
 }
 
 struct RequestDecisionView: View {
-    let request: EmployeeRequest
-    /// Returns nil on success, otherwise the message to show here.
-    let decide: (Bool, String) async -> String?
+    private let opened: EmployeeRequest
+    /// The request on screen, approved, note, the whole bundle. Returns nil
+    /// on success, otherwise the message to show here.
+    private let decide: (EmployeeRequest, Bool, String, Bool) async -> String?
+    /// Sent together and still waiting when this opened (kept: the store's
+    /// list changes while the sheet closes).
+    @State private var together: [EmployeeRequest]
+    @State private var shownID: String
+    @State private var whole = true
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
     @State private var working = false
     @State private var rejecting = false
     @State private var error: String?
 
+    init(
+        request: EmployeeRequest, together: [EmployeeRequest] = [],
+        decide: @escaping (EmployeeRequest, Bool, String, Bool) async -> String?
+    ) {
+        opened = request
+        self.decide = decide
+        _together = State(initialValue: together.count > 1 ? together : [])
+        // The list names a group by its first waiting member.
+        let shown = together.first { $0.id == request.id || ($0.groupId != nil && $0.groupId == request.groupId) }
+        _shownID = State(initialValue: shown?.id ?? request.id)
+    }
+
+    private var request: EmployeeRequest { together.first { $0.id == shownID } ?? opened }
+    private var decidesAll: Bool { whole && together.count > 1 }
+
     private var trimmedNote: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// A group request is decided for everyone still pending in it.
     private var decisionTitle: String {
+        if !working, decidesAll {
+            return rejecting ? "Từ chối cả \(together.count) đơn" : "Duyệt cả \(together.count) đơn"
+        }
         let group = (request.groupMembers ?? []).filter { $0.status == "pending" }.count
         if working { return "Đang xử lý…" }
         if group > 1 { return rejecting ? "Từ chối cả \(group) người" : "Duyệt cả \(group) người" }
@@ -1615,6 +1654,10 @@ struct RequestDecisionView: View {
             // Scrolls so the note and the buttons stay reachable above the keyboard.
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if !together.isEmpty {
+                        RequestBundlePicker(requests: together, shownID: $shownID, whole: $whole)
+                            .disabled(working)
+                    }
                     RequestCard(request: request, canCancel: false, cancel: {})
                     // A choice that can be changed back, instead of a one-way "Từ chối" button.
                     Picker("Quyết định", selection: $rejecting) {
@@ -1638,7 +1681,7 @@ struct RequestDecisionView: View {
                         working = true
                         error = nil
                         Task {
-                            let failure = await decide(!rejecting, trimmedNote)
+                            let failure = await decide(request, !rejecting, trimmedNote, decidesAll)
                             working = false
                             if let failure {
                                 error = failure
@@ -1731,11 +1774,9 @@ private struct MealToggleButtonStyle: ButtonStyle {
 /// point (Requests tab, "Tạo lại đơn" from Notifications) must present this,
 /// never `RequestComposer` directly: Notifications used to, on iOS 17 too.
 struct PlatformRequestComposer: View {
-    /// Kind, start, end, reason, the Công tác fields (destination,
-    /// transport, km, expense, lunch, dinner), the people (nil: the user)
-    /// Nghỉ giữa ca (Làm chủ nhật and Làm ca đêm, else nil) and the chosen
-    /// approver (nil: the usual one).
-    typealias Submit = (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
+    /// The filled-in requests (one, or several with "+"); returns nil on
+    /// success, otherwise the message to show.
+    typealias Submit = ([RequestBody]) async -> String?
 
     let template: EmployeeRequest?
     let submit: Submit
@@ -2526,7 +2567,7 @@ private struct LegacyRequestComposerUIKitView: UIViewControllerRepresentable {
     let workStartTime: String?
     let workEndTime: String?
     let template: EmployeeRequest?
-    let submit: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
+    let submit: PlatformRequestComposer.Submit
 
     func makeUIViewController(context: Context) -> UINavigationController {
         UINavigationController(rootViewController: LegacyRequestComposerController(
@@ -2543,6 +2584,137 @@ private struct LegacyRequestComposerUIKitView: UIViewControllerRepresentable {
 /// date fields, cards and footer. Rules, defaults, validation and the sent
 /// fields are shared (`RequestFormRules`); only the controls are UIKit.
 @MainActor
+/// "+" and the chips of several requests, as `RequestCardsBar` on iOS 18+.
+@MainActor
+private final class LegacyRequestCardsView: UIView {
+    var onSelect: (Int) -> Void = { _ in }
+    var onRemove: (Int) -> Void = { _ in }
+    var onAdd: () -> Void = {}
+    private let column = UIStackView()
+    private let scroll = UIScrollView()
+    private let chips = UIStackView()
+    private let addButton = UIButton(type: .system)
+    private let note = LegacyRequestStyle.label(nil, LegacyRequestStyle.font(.caption1), color: LegacyRequestStyle.muted)
+    private var rendered: [String] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        column.axis = .vertical
+        column.spacing = 10
+        column.alignment = .fill
+        column.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(column)
+        chips.spacing = 8
+        chips.translatesAutoresizingMaskIntoConstraints = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.addSubview(chips)
+        var configuration = UIButton.Configuration.filled()
+        configuration.baseBackgroundColor = LegacyRequestStyle.card
+        configuration.baseForegroundColor = LegacyRequestStyle.red
+        configuration.background.cornerRadius = 14
+        configuration.cornerStyle = .fixed
+        configuration.image = UIImage(systemName: "plus.circle.fill")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .subheadline)
+        configuration.imagePadding = 6
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 11, leading: 14, bottom: 11, trailing: 14)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = LegacyRequestStyle.font(.subheadline, .semibold)
+            return attributes
+        }
+        addButton.configuration = configuration
+        addButton.addAction(UIAction { [weak self] _ in self?.onAdd() }, for: .touchUpInside)
+        let addRow = UIStackView(arrangedSubviews: [addButton, LegacyRequestStyle.spacer()])
+        [scroll, addRow, note].forEach(column.addArrangedSubview)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: topAnchor),
+            column.bottomAnchor.constraint(equalTo: bottomAnchor),
+            column.leadingAnchor.constraint(equalTo: leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: trailingAnchor),
+            chips.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            chips.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            chips.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            chips.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            chips.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func render(cards: [RequestDraft], active: Int, problems: [String?], enabled: Bool) {
+        // Called on every keystroke: rebuilt only when something shown changed.
+        let content = cards.enumerated().map { index, card in
+            "\(card.id)|\(card.summary)|\(problems[index] ?? "")"
+        } + ["\(active)|\(enabled)"]
+        guard content != rendered else { return }
+        rendered = content
+        let several = cards.count > 1
+        addButton.isEnabled = enabled
+        addButton.configuration?.title = several ? "Thêm đơn" : "Thêm đơn giống đơn này"
+        addButton.superview?.isHidden = cards.count >= RequestFormRules.maxBundle
+        note.text = "Mỗi đơn sửa riêng được. Bấm gửi một lần là gửi cả \(cards.count) đơn."
+        note.isHidden = !several
+        scroll.isHidden = !several
+        chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard several else { return }
+        for (index, card) in cards.enumerated() {
+            chips.addArrangedSubview(chip(card, index: index, active: index == active, problem: problems[index], enabled: enabled))
+        }
+        // The new or chosen chip in view, once laid out.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, chips.arrangedSubviews.indices.contains(active) else { return }
+            layoutIfNeeded()
+            scroll.scrollRectToVisible(chips.arrangedSubviews[active].frame, animated: false)
+        }
+    }
+
+    private func chip(_ card: RequestDraft, index: Int, active: Bool, problem: String?, enabled: Bool) -> UIView {
+        let number = LegacyRequestStyle.label("Đơn \(index + 1)", LegacyRequestStyle.font(.subheadline, .bold), color: .label, lines: 1)
+        let title = UIStackView(arrangedSubviews: [number])
+        title.spacing = 5
+        title.alignment = .center
+        if problem != nil {
+            title.addArrangedSubview(LegacyRequestStyle.symbol("exclamationmark.triangle.fill", .caption2, weight: .regular, color: .systemOrange))
+        }
+        title.addArrangedSubview(LegacyRequestStyle.spacer())
+        let summary = LegacyRequestStyle.label(card.summary, LegacyRequestStyle.font(.caption1), color: LegacyRequestStyle.muted, lines: 1)
+        let texts = UIStackView(arrangedSubviews: [title, summary])
+        texts.axis = .vertical
+        texts.spacing = 2
+        texts.isUserInteractionEnabled = false
+        texts.translatesAutoresizingMaskIntoConstraints = false
+        let open = UIButton(type: .custom)
+        open.addSubview(texts)
+        open.isEnabled = enabled
+        open.accessibilityLabel = "Đơn \(index + 1)"
+        open.accessibilityValue = problem.map { "\(card.summary), cần sửa: \($0)" } ?? card.summary
+        if active { open.accessibilityTraits.insert(.selected) }
+        open.addAction(UIAction { [weak self] _ in self?.onSelect(index) }, for: .touchUpInside)
+        let remove = UIButton(type: .system)
+        remove.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption1).applying(UIImage.SymbolConfiguration(weight: .bold))), for: .normal)
+        remove.tintColor = LegacyRequestStyle.muted
+        remove.isEnabled = enabled
+        remove.accessibilityLabel = "Bỏ đơn \(index + 1)"
+        remove.addAction(UIAction { [weak self] _ in self?.onRemove(index) }, for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [open, remove])
+        row.backgroundColor = LegacyRequestStyle.card
+        row.layer.cornerRadius = 14
+        row.layer.cornerCurve = .continuous
+        // Red reads the same in light and dark mode; the others have none.
+        row.layer.borderWidth = active ? 1.5 : 0
+        row.layer.borderColor = LegacyRequestStyle.red.cgColor
+        NSLayoutConstraint.activate([
+            texts.topAnchor.constraint(equalTo: open.topAnchor, constant: 7),
+            texts.bottomAnchor.constraint(equalTo: open.bottomAnchor, constant: -7),
+            texts.leadingAnchor.constraint(equalTo: open.leadingAnchor, constant: 12),
+            texts.trailingAnchor.constraint(equalTo: open.trailingAnchor),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            remove.widthAnchor.constraint(equalToConstant: 40),
+        ])
+        return row
+    }
+}
+
 private final class LegacyRequestComposerController: UIViewController, UITextViewDelegate {
     private let token: String?
     private let session: SessionStore
@@ -2550,7 +2722,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
     private let workStartTime: String?
     private let workEndTime: String?
     private let template: EmployeeRequest?
-    private let submitRequest: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
+    private let submitRequest: PlatformRequestComposer.Submit
     private let scrollView = LegacyFormScrollView()
     private let stack = UIStackView()
     /// Bắt đầu / Kết thúc (Giờ vào / Giờ ra without attendance data), the
@@ -2636,6 +2808,16 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
     /// the picker cannot make a later choice silently remove “Tôi”.
     private var hasChosenManagedEmployee = false
     private var isSending = false
+    /// "+": every request while there are several, else empty. The entry on
+    /// screen (`activeDraft`) lives in the controls; `cards` has it current.
+    private var drafts: [RequestDraft] = []
+    private var activeDraft = 0
+    private var cardID = UUID()
+    /// Punches being fetched: they belong to the card on screen, so the
+    /// others wait for them.
+    private var attendanceLoads = 0
+    private let cardsView = LegacyRequestCardsView()
+    private weak var headingLabel: UILabel?
     private var attendanceDay: AttendanceDay?
     private var keepTemplateAttendanceTimes: Bool
     private var initialInput: [String] = []
@@ -2645,7 +2827,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
 
     init(
         token: String?, session: SessionStore, store: EmployeeRequestStore, workStartTime: String?, workEndTime: String?, template: EmployeeRequest?,
-        submit: @escaping (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
+        submit: @escaping PlatformRequestComposer.Submit
     ) {
         self.token = token
         self.session = session
@@ -2702,6 +2884,9 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         NotificationCenter.default.addObserver(self, selector: #selector(previewPickKind(_:)), name: RequestFormPreview.pickKindNotification, object: nil)
         #endif
         if template == nil { applyScheduleDefaults(for: kind) }
+        cardsView.onAdd = { [weak self] in self?.addDraft() }
+        cardsView.onSelect = { [weak self] in self?.selectDraft($0) }
+        cardsView.onRemove = { [weak self] in self?.removeDraft($0) }
         configureLayout()
         configureNavigationBar()
         rebuildForm()
@@ -2732,15 +2917,97 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
                 renderValidation()
                 return
             }
-            if selectedRecipientIDs.isEmpty {
-                selectedRecipientIDs = Set(store.managedEmployees.filter(\.isSelf).map(\.id))
-            }
+            let own = Set(store.managedEmployees.filter(\.isSelf).map(\.id))
+            if selectedRecipientIDs.isEmpty { selectedRecipientIDs = own }
+            for index in drafts.indices where drafts[index].recipients.isEmpty { drafts[index].recipients = own }
             updateRecipientsTitle()
             renderValidation()
         }
     }
 
-    private var heading: String { template == nil ? "Tạo đơn mới" : "Tạo lại đơn" }
+    private var heading: String {
+        if drafts.count > 1 { return "Tạo \(drafts.count) đơn mới" }
+        return template == nil ? "Tạo đơn mới" : "Tạo lại đơn"
+    }
+
+    // MARK: Several requests
+
+    private var currentDraft: RequestDraft {
+        RequestDraft(
+            id: cardID, kind: kind, from: fromPicker.date, to: toPicker.date, day: dayPicker.date,
+            reason: reasonView.text ?? "", attendanceDate: attendanceDatePicker.date, attendanceDay: attendanceDay,
+            destination: destinationField.text ?? "", transport: transport, distanceText: distanceField.text ?? "",
+            lunch: lunchMeal, dinner: dinnerMeal, durationMinutes: durationMinutes, breakMinutes: breakMinutes,
+            recipients: selectedRecipientIDs, hasChosenManagedEmployee: hasChosenManagedEmployee, approverID: chosenApproverID
+        )
+    }
+
+    private var cards: [RequestDraft] {
+        guard drafts.indices.contains(activeDraft) else { return [currentDraft] }
+        var all = drafts
+        all[activeDraft] = currentDraft
+        return all
+    }
+
+    private var draftContext: RequestDraftContext {
+        RequestDraftContext(session: session, loaded: recipientsLoaded, workStart: workStartTime, workEnd: workEndTime)
+    }
+
+    private var canChangeCards: Bool { !isSending && attendanceLoads == 0 }
+
+    private func addDraft() {
+        guard canChangeCards else { return }
+        let all = cards
+        guard all.count < RequestFormRules.maxBundle else { return }
+        openDraft(all + [currentDraft.copy()], all.count)
+    }
+
+    private func selectDraft(_ index: Int) {
+        guard canChangeCards, index != activeDraft, drafts.indices.contains(index) else { return }
+        openDraft(cards, index)
+    }
+
+    private func removeDraft(_ index: Int) {
+        guard canChangeCards, drafts.count > 1, drafts.indices.contains(index) else { return }
+        var all = cards
+        all.remove(at: index)
+        openDraft(all, index < activeDraft ? activeDraft - 1 : min(activeDraft, all.count - 1))
+    }
+
+    /// Puts one of the requests on screen.
+    private func openDraft(_ all: [RequestDraft], _ index: Int) {
+        view.window?.endEditing(true)
+        let card = all[index]
+        drafts = all.count > 1 ? all : []
+        activeDraft = index
+        cardID = card.id
+        kind = card.kind
+        fromPicker.date = card.from
+        toPicker.date = card.to
+        dayPicker.date = card.day
+        attendanceDatePicker.date = card.attendanceDate
+        attendanceDay = card.attendanceDay
+        // Its own times, not the punches' again.
+        keepTemplateAttendanceTimes = card.kind == .attendance
+        reasonView.text = card.reason
+        updateReasonPlaceholder()
+        destinationField.text = card.destination
+        distanceField.text = card.distanceText
+        transport = card.transport
+        transportControl.selectedSegmentIndex = Self.transports.firstIndex { $0.0 == transport } ?? UISegmentedControl.noSegment
+        lunchMeal = card.lunch
+        dinnerMeal = card.dinner
+        lunchMealButton.isSelected = lunchMeal
+        dinnerMealButton.isSelected = dinnerMeal
+        durationMinutes = card.durationMinutes
+        breakMinutes = card.breakMinutes
+        selectedRecipientIDs = card.recipients
+        hasChosenManagedEmployee = card.hasChosenManagedEmployee
+        chosenApproverID = card.approverID
+        rebuildForm()
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: false)
+        UIAccessibility.post(notification: .layoutChanged, argument: headingLabel)
+    }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
@@ -3029,6 +3296,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
         dateRows = []
         stack.addArrangedSubview(headerView())
+        stack.addArrangedSubview(cardsView)
         // Match the iOS 18+ composer: the recipient is the first choice a
         // manager sees, before selecting the request type.
         let recipients = recipientsSection()
@@ -3048,6 +3316,11 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         toPicker.minuteInterval = step
         fromPicker.mode = kind == .attendance ? .time : .dateAndTime
         toPicker.mode = kind == .attendance ? .time : .dateAndTime
+        // Recorded punches lock the fields; no other kind may keep that.
+        if kind != .attendance {
+            fromPicker.isEnabled = true
+            toPicker.isEnabled = true
+        }
         fromPicker.fieldName = kind == .attendance ? "Giờ vào" : "Bắt đầu"
         toPicker.fieldName = kind == .attendance ? "Giờ ra" : "Kết thúc"
         if kind == .attendance {
@@ -3094,6 +3367,7 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         NSLayoutConstraint.activate([icon.widthAnchor.constraint(equalToConstant: 52), icon.heightAnchor.constraint(equalToConstant: 52)])
         let title = LegacyRequestStyle.label(heading, LegacyRequestStyle.font(.title1, .bold), color: .label)
         title.accessibilityTraits = .header
+        headingLabel = title
         let column = UIStackView(arrangedSubviews: [icon, title])
         column.axis = .vertical
         column.spacing = 7
@@ -3487,8 +3761,13 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
                 fromPicker.isEnabled = true; toPicker.isEnabled = true
                 renderAttendanceTimes()
             }
-            guard session.shouldRevalidateAttendanceMonth(month), let refreshed = try? await session.loadAttendanceMonth(month, token: token) else { return }
-            applyAttendance(refreshed, selectedKey: selectedKey, keepTimes: keepTimes)
+            guard session.shouldRevalidateAttendanceMonth(month) else { return }
+            attendanceLoads += 1
+            renderValidation()
+            let refreshed = try? await session.loadAttendanceMonth(month, token: token)
+            attendanceLoads -= 1
+            if let refreshed { applyAttendance(refreshed, selectedKey: selectedKey, keepTimes: keepTimes) }
+            renderValidation()
         }
     }
 
@@ -3559,7 +3838,13 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
         navigationController?.pushViewController(picker, animated: true)
     }
 
-    @objc private func close() { dismiss(animated: true) }
+    @objc private func close() {
+        guard drafts.count > 1 else { dismiss(animated: true); return }
+        let alert = UIAlertController(title: "Bỏ \(drafts.count) đơn đang soạn?", message: "Các đơn này chưa được gửi.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Soạn tiếp", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Bỏ đơn", style: .destructive) { [weak self] _ in self?.dismiss(animated: true) })
+        present(alert, animated: true)
+    }
 
     #if DEBUG
     /// Screenshots (`RequestFormPreview`, the `kinds` shots): as the taps.
@@ -3575,54 +3860,20 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
     }
     #endif
 
-    /// The chosen duration, when valid (Đi trễ, Về sớm, Làm thêm giờ).
-    private var typedDuration: Int? {
-        RequestFormRules.validDuration(Double(durationMinutes))
-    }
-
-    /// The times as sent: Đi trễ / Về sớm follow the shift of the chosen day.
-    private var submissionDates: (start: Date, end: Date) {
-        RequestFormRules.submissionDates(
-            kind: kind.form, start: fromPicker.date, end: toPicker.date, day: dayPicker.date,
-            durationMinutes: typedDuration ?? 0, workStart: workStartTime, workEnd: workEndTime,
-            calendar: VietnamTime.calendar
-        )
-    }
-
-    private var validationMessage: String? {
-        let dates = submissionDates
-        return RequestFormRules.missingRequirement(
-            RequestFormRules.Draft(
-                kind: kind.form,
-                reason: reasonView.text,
-                destination: destinationField.text ?? "",
-                transport: transport,
-                distanceText: distanceField.text ?? "",
-                durationMinutesText: Double(durationMinutes),
-                start: dates.start,
-                end: dates.end,
-                recipientsLoaded: recipientsLoaded,
-                selectedRecipientCount: selectedRecipientIDs.count,
-                existingRequests: store.activeOwnRequests(employeeCode: session.profile?.employeeCode),
-                includesSelf: !recipientsLoaded || store.managedEmployees.contains { $0.isSelf && selectedRecipientIDs.contains($0.id) },
-                breakMinutes: RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes),
-                now: Date(),
-                superAdmin: session.profile?.accountType == "SUPER_ADMIN"
-            ),
-            calendar: VietnamTime.calendar
-        )
-    }
-
     private func renderValidation() {
-        let warning = isSending ? nil : validationMessage
+        let all = cards
+        let problems = draftContext.problems(of: all)
+        let warning = isSending ? nil : RequestFormRules.bundleWarning(problems)
         validationLabel.text = warning
         warningView.isHidden = warning == nil
         var configuration = submitButton.configuration
-        configuration?.title = isSending ? "Đang gửi…" : "Gửi đơn"
+        configuration?.title = isSending ? "Đang gửi…" : all.count > 1 ? "Gửi \(all.count) đơn" : "Gửi đơn"
         configuration?.showsActivityIndicator = isSending
         submitButton.configuration = configuration
         submitButton.isEnabled = warning == nil && !isSending
-        navigationController?.isModalInPresentation = isSending || scheduleEdited || currentInput != initialInput
+        headingLabel?.text = heading
+        cardsView.render(cards: all, active: drafts.isEmpty ? 0 : activeDraft, problems: problems, enabled: canChangeCards)
+        navigationController?.isModalInPresentation = isSending || scheduleEdited || all.count > 1 || currentInput != initialInput
     }
 
     private var currentInput: [String] {
@@ -3632,29 +3883,27 @@ private final class LegacyRequestComposerController: UIViewController, UITextVie
 
     @objc private func send() {
         guard !isSending else { return }
-        if let warning = validationMessage { showError(warning); return }
-        let cleanReason = reasonView.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dates = submissionDates
-        let submittedReason = kind.form.usesDuration
-            ? RequestFormRules.durationReason(kindTitle: kind.title, minutes: typedDuration ?? RequestFormRules.defaultDurationMinutes, reason: cleanReason)
-            : cleanReason
-        let business = RequestFormRules.businessFields(
-            kind: kind.form, destination: destinationField.text ?? "", transport: transport,
-            distanceText: distanceField.text ?? "", lunchMeal: lunchMeal, dinnerMeal: dinnerMeal
-        )
-        let recipients = recipientsLoaded ? Array(selectedRecipientIDs) : nil
-        let approver = chosenApprover.flatMap { $0.isDefault ? nil : $0.id }
-        // Nghỉ giữa ca only for Làm chủ nhật and Làm ca đêm (nil leaves it out).
-        let sentBreak = RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes)
+        let all = cards
+        let context = draftContext
+        if let warning = RequestFormRules.bundleWarning(context.problems(of: all)) { showError(warning); return }
         isSending = true
         renderValidation()
         Task { [weak self] in
             guard let self else { return }
-            let error = await submitRequest(kind, dates.start, dates.end, submittedReason, business.destination, business.transport, business.distanceKm, nil, business.lunchMeal, business.dinnerMeal, recipients, sentBreak, approver)
+            let error = await submitRequest(all.map(context.body(of:)))
             guard !Task.isCancelled else { return }
             isSending = false
             renderValidation()
-            if let error { showError(error) } else { UINotificationFeedbackGenerator().notificationOccurred(.success); dismiss(animated: true) }
+            if let error {
+                // "Đơn 2: …": show that request.
+                if let index = RequestFormRules.bundleIndex(inError: error), index != activeDraft, drafts.indices.contains(index) {
+                    openDraft(cards, index)
+                }
+                showError(error)
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                dismiss(animated: true)
+            }
         }
     }
 
@@ -4244,6 +4493,7 @@ struct RequestComposer: View {
     // Rules shared with the iOS 17 UIKit composer (`App/Shared/RequestFormRules`).
     private static let durationRange = RequestFormRules.durationRange
     private static let durationStep = RequestFormRules.durationStep
+    private static let topID = "request-form-top"
 
     @Environment(\.dismiss) private var dismiss
     // Only calls session methods and reads the shift times once: the form
@@ -4285,7 +4535,7 @@ struct RequestComposer: View {
         case expense
     }
     /// Returns nil on success, otherwise the reason the server rejected it.
-    let submit: (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
+    let submit: PlatformRequestComposer.Submit
     @State private var isSubmitting = false
     @State private var submitError: String?
     /// Typed content when the form opened; once it changes, a swipe down no
@@ -4307,10 +4557,22 @@ struct RequestComposer: View {
     @State private var chosenApproverID: String?
     /// "Chọn loại đơn" (the sheet of every kind) is open.
     @State private var showingKindPicker = false
+    /// "+": every request while there are several, else empty. The entry on
+    /// screen (`activeDraft`) lives in the fields above; `cards` has it current.
+    @State private var drafts: [RequestDraft] = []
+    @State private var activeDraft = 0
+    @State private var cardID = UUID()
+    /// Set while a card with another kind comes on screen: it keeps its own
+    /// values instead of that kind's defaults.
+    @State private var restoringKind: EmployeeRequestKind?
+    /// The day whose punches are being fetched: they belong to the card on
+    /// screen, so the others wait for them.
+    @State private var attendanceLoading: String?
+    @State private var showingDiscard = false
 
     init(
         template: EmployeeRequest? = nil,
-        submit: @escaping (EmployeeRequestKind, Date, Date, String, String?, String?, Double?, Double?, Bool?, Bool?, [String]?, Int?, String?) async -> String?
+        submit: @escaping PlatformRequestComposer.Submit
     ) {
         self.template = template
         self.submit = submit
@@ -4345,11 +4607,6 @@ struct RequestComposer: View {
     private static func plainNumber(_ value: Double) -> String {
         RequestFormRules.numberText(value)
     }
-    private var cleanReason: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// `.decimalPad` follows the device locale, so Vietnamese keyboards enter `,`.
-    private func localizedDecimal(_ value: String) -> Double? {
-        RequestFormRules.decimal(value)
-    }
     private var usesCompactDateRows: Bool { dynamicTypeSize <= .large }
     private var usesDurationInput: Bool { kind.form.usesDuration }
     /// Pairs that belong together: whole-day absence (Xin nghỉ, Công tác),
@@ -4383,8 +4640,91 @@ struct RequestComposer: View {
 
     private func initializeRecipientsIfNeeded() {
         guard directory.loaded, !recipientsInitialized else { return }
-        selectedRecipientIDs = Set(directory.employees.filter(\.isSelf).map(\.id))
+        let own = Set(directory.employees.filter(\.isSelf).map(\.id))
+        selectedRecipientIDs = own
+        for index in drafts.indices { drafts[index].recipients = own }
         recipientsInitialized = true
+    }
+
+    // MARK: Several requests
+
+    private var currentDraft: RequestDraft {
+        RequestDraft(
+            id: cardID, kind: kind, from: from, to: to, day: from, reason: reason,
+            attendanceDate: attendanceDate, attendanceDay: attendanceDay,
+            destination: destination, transport: transport, distanceText: distanceKm,
+            lunch: meals.lunch, dinner: meals.dinner, durationMinutes: durationMinutes, breakMinutes: breakMinutes,
+            recipients: selectedRecipientIDs, approverID: chosenApproverID
+        )
+    }
+
+    private var cards: [RequestDraft] {
+        guard drafts.indices.contains(activeDraft) else { return [currentDraft] }
+        var all = drafts
+        all[activeDraft] = currentDraft
+        return all
+    }
+
+    private var draftContext: RequestDraftContext {
+        RequestDraftContext(session: session, loaded: directory.loaded, workStart: workStartTime, workEnd: workEndTime)
+    }
+
+    private var title: String {
+        if drafts.count > 1 { return "Tạo \(drafts.count) đơn mới" }
+        return template == nil ? "Tạo đơn mới" : "Tạo lại đơn"
+    }
+
+    private var cardsBar: some View {
+        let all = cards
+        return RequestCardsBar(
+            cards: all, activeID: cardID, problems: draftContext.problems(of: all),
+            enabled: !isSubmitting && attendanceLoading == nil,
+            select: { index in
+                if index != activeDraft, drafts.indices.contains(index) { openDraft(cards, index) }
+            },
+            remove: { index in
+                var left = cards
+                guard left.count > 1, left.indices.contains(index) else { return }
+                left.remove(at: index)
+                openDraft(left, index < activeDraft ? activeDraft - 1 : min(activeDraft, left.count - 1))
+            },
+            add: {
+                let all = cards
+                guard all.count < RequestFormRules.maxBundle else { return }
+                openDraft(all + [currentDraft.copy()], all.count)
+            }
+        )
+    }
+
+    /// Puts one of the requests on screen.
+    private func openDraft(_ all: [RequestDraft], _ index: Int) {
+        let card = all[index]
+        focusedInput = nil
+        reasonFocused = false
+        submitError = nil
+        // The lookup of its day runs again only when the kind or day changes
+        // (`.task(id:)`); it must keep the card's own times.
+        keepTemplateAttendanceTimes = card.kind == .attendance && (kind != .attendance || attendanceDate != card.attendanceDate)
+        restoringKind = card.kind == kind ? nil : card.kind
+        leaveScheduleWasInitialized = card.kind == .leave
+        drafts = all.count > 1 ? all : []
+        activeDraft = index
+        cardID = card.id
+        kind = card.kind
+        from = card.from
+        to = card.to
+        reason = card.reason
+        attendanceDate = card.attendanceDate
+        attendanceDay = card.attendanceDay
+        destination = card.destination
+        transport = card.transport
+        distanceKm = card.distanceText
+        meals.lunch = card.lunch
+        meals.dinner = card.dinner
+        durationMinutes = card.durationMinutes
+        breakMinutes = card.breakMinutes
+        selectedRecipientIDs = card.recipients
+        chosenApproverID = card.approverID
     }
 
     /// The employee's usual shift on today's Sunday, or the next one.
@@ -4404,20 +4744,6 @@ struct RequestComposer: View {
         guard kind == .leave, !leaveScheduleWasInitialized else { return }
         applyKindDefaults(.leave, now: Date())
         leaveScheduleWasInitialized = true
-    }
-
-    /// The times as sent: Đi trễ / Về sớm follow the shift of the chosen day.
-    private var submissionDates: (from: Date, to: Date) {
-        let dates = RequestFormRules.submissionDates(
-            kind: kind.form, start: from, end: to, day: from, durationMinutes: durationMinutes,
-            workStart: workStartTime, workEnd: workEndTime, calendar: VietnamTime.calendar
-        )
-        return (dates.start, dates.end)
-    }
-
-    private var submissionReason: String {
-        guard usesDurationInput else { return cleanReason }
-        return RequestFormRules.durationReason(kindTitle: kind.title, minutes: durationMinutes, reason: cleanReason)
     }
 
     @ViewBuilder private func labeledNumberField(
@@ -4496,33 +4822,35 @@ struct RequestComposer: View {
     }
 
     /// What still blocks "Gửi đơn", so a disabled button is never a riddle.
-    /// Same rules and order as the iOS 17 form (`RequestFormRules`).
+    /// Same rules and order as the iOS 17 form (`RequestDraftContext`).
     private var missingRequirement: String? {
-        let dates = submissionDates
-        return RequestFormRules.missingRequirement(
-            RequestFormRules.Draft(
-                kind: kind.form,
-                reason: reason,
-                destination: destination,
-                transport: transport,
-                distanceText: distanceKm,
-                durationMinutesText: Double(durationMinutes),
-                start: dates.from,
-                end: dates.to,
-                recipientsLoaded: directory.loaded,
-                selectedRecipientCount: selectedRecipientIDs.count,
-                existingRequests: requestStore.activeOwnRequests(employeeCode: session.profile?.employeeCode),
-                includesSelf: !directory.loaded || directory.employees.contains { $0.isSelf && selectedRecipientIDs.contains($0.id) },
-                breakMinutes: RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes),
-                now: Date(),
-                superAdmin: session.profile?.accountType == "SUPER_ADMIN"
-            ),
-            calendar: VietnamTime.calendar
-        )
+        RequestFormRules.bundleWarning(draftContext.problems(of: cards))
     }
 
     private var canSubmit: Bool {
         missingRequirement == nil
+    }
+
+    private func send() {
+        guard canSubmit && !isSubmitting else { return }
+        let all = cards
+        let context = draftContext
+        isSubmitting = true
+        submitError = nil
+        Task {
+            let error = await submit(all.map(context.body(of:)))
+            isSubmitting = false
+            if let error {
+                // "Đơn 2: …": show that request.
+                if let index = RequestFormRules.bundleIndex(inError: error), index != activeDraft, drafts.indices.contains(index) {
+                    openDraft(cards, index)
+                }
+                submitError = error
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                dismiss()
+            }
+        }
     }
 
     private var currentInput: [String] {
@@ -4530,7 +4858,7 @@ struct RequestComposer: View {
     }
 
     private var hasUnsavedInput: Bool {
-        scheduleEdited || mealsEdited || (initialInput.map { $0 != currentInput } ?? false)
+        scheduleEdited || mealsEdited || !drafts.isEmpty || (initialInput.map { $0 != currentInput } ?? false)
     }
 
     /// `binding`, marking the schedule as edited when a picker changes it.
@@ -4685,9 +5013,12 @@ struct RequestComposer: View {
                         }
                         .frame(width: 52, height: 52)
 
-                        Text(template == nil ? "Tạo đơn mới" : "Tạo lại đơn")
+                        Text(title)
                             .font(.title.bold())
                     }
+                    .id(Self.topID)
+
+                    cardsBar
 
                     // Only for someone who may create requests for others.
                     if RequestFormRules.offersOtherRecipients(employees: directory.employees, loaded: directory.loaded) {
@@ -4930,6 +5261,8 @@ struct RequestComposer: View {
                     guard focusedInput != nil || reasonFocused else { return }
                     keepActiveInputVisible(using: proxy)
                 }
+                // Another request ("+", a chip) starts at its top.
+                .onValueChange(of: cardID) { _, _ in proxy.scrollTo(Self.topID, anchor: .top) }
             }
             .background(AppTheme.ink.ignoresSafeArea())
             .dynamicTypeSize(.xSmall ... .accessibility1)
@@ -4994,16 +5327,26 @@ struct RequestComposer: View {
                 }
 
                 guard session.shouldRevalidateAttendanceMonth(month) else { return }
-                if let refreshed = try? await session.loadAttendanceMonth(month, token: token) {
-                    apply(refreshed)
-                }
+                attendanceLoading = selectedKey
+                let refreshed = try? await session.loadAttendanceMonth(month, token: token)
+                if attendanceLoading == selectedKey { attendanceLoading = nil }
+                // Another kind or day meanwhile: these times are not for it.
+                if let refreshed, !Task.isCancelled { apply(refreshed) }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Hủy") { dismiss() }
-                        .foregroundStyle(AppTheme.muted)
+                    Button("Hủy") {
+                        if drafts.count > 1 { showingDiscard = true } else { dismiss() }
+                    }
+                    .foregroundStyle(AppTheme.muted)
                 }
+            }
+            .alert("Bỏ \(drafts.count) đơn đang soạn?", isPresented: $showingDiscard) {
+                Button("Soạn tiếp", role: .cancel) {}
+                Button("Bỏ đơn", role: .destructive) { dismiss() }
+            } message: {
+                Text("Các đơn này chưa được gửi.")
             }
             .onAppear {
                 if initialInput == nil { initialInput = currentInput }
@@ -5036,29 +5379,7 @@ struct RequestComposer: View {
                     }
 
                     Button {
-                        guard canSubmit && !isSubmitting else { return }
-                        let dates = submissionDates
-                        isSubmitting = true
-                        submitError = nil
-                        Task {
-                            let employeeIDs = directory.loaded ? Array(selectedRecipientIDs) : nil
-                            let approver = chosenApprover.flatMap { $0.isDefault ? nil : $0.id }
-                            // Business fields only for Công tác (they were sent with every kind).
-                            let business = RequestFormRules.businessFields(
-                                kind: kind.form, destination: destination, transport: transport,
-                                distanceText: distanceKm, lunchMeal: meals.lunch, dinnerMeal: meals.dinner
-                            )
-                            // Nghỉ giữa ca only for Làm chủ nhật and Làm ca đêm (nil leaves it out).
-                            let sentBreak = RequestFormRules.sentBreakMinutes(kind: kind.form, minutes: breakMinutes)
-                            let error = await submit(kind, dates.from, dates.to, submissionReason, business.destination, business.transport, business.distanceKm, nil, business.lunchMeal, business.dinnerMeal, employeeIDs, sentBreak, approver)
-                            isSubmitting = false
-                            if let error {
-                                submitError = error
-                            } else {
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                dismiss()
-                            }
-                        }
+                        send()
                     } label: {
                         HStack(spacing: 10) {
                             if isSubmitting {
@@ -5066,7 +5387,7 @@ struct RequestComposer: View {
                             } else {
                                 Image(systemName: "paperplane.fill")
                             }
-                            Text(isSubmitting ? "Đang gửi…" : "Gửi đơn")
+                            Text(isSubmitting ? "Đang gửi…" : drafts.count > 1 ? "Gửi \(drafts.count) đơn" : "Gửi đơn")
                         }
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -5100,6 +5421,10 @@ struct RequestComposer: View {
                 }
             }
             .onValueChange(of: kind) { _, newKind in
+                if restoringKind == newKind {
+                    restoringKind = nil
+                    return
+                }
                 // Xin nghỉ is set by applyInitialLeaveSchedule (once per switch).
                 guard newKind != .leave else { return }
                 applyKindDefaults(newKind, now: Date())
@@ -5366,7 +5691,7 @@ enum RequestFormPreview {
         let extra = parts.count > 1 ? parts[1] : ""
         kind = chosen
         attendance = madeUpAttendance()
-        let composer = PlatformRequestComposer(template: nil) { _, _, _, _, _, _, _, _, _, _, _, _, _ in
+        let composer = PlatformRequestComposer(template: nil) { _ in
             "Bản xem trước: đơn không được gửi."
         }
         let host = UIHostingController(rootView: composer.sessionEnvironment(session))

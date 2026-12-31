@@ -48,6 +48,7 @@
 		F1A000000000000000000003 /* MeetingMinutesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000102 /* MeetingMinutesViews.swift */; };
 		F1A000000000000000000002 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = F1A000000000000000000301 /* LiveKit */; };
 		D40000000000000000000008 /* RequestViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000108 /* RequestViews.swift */; };
+		A7D3B1C0E5F24896A1B20D20 /* RequestBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D3B1C0E5F24896A1B20D10 /* RequestBundle.swift */; };
 		D40000000000000000000009 /* NotificationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000109 /* NotificationViews.swift */; };
 		D4000000000000000000000A /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000010A /* ProfileViews.swift */; };
 		D4000000000000000000000B /* AppPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000010B /* AppPreviews.swift */; };
@@ -178,6 +179,7 @@
 		F1A000000000000000000101 /* OnlineMeeting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineMeeting.swift; sourceTree = "<group>"; };
 		F1A000000000000000000102 /* MeetingMinutesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingMinutesViews.swift; sourceTree = "<group>"; };
 		D40000000000000000000108 /* RequestViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestViews.swift; sourceTree = "<group>"; };
+		A7D3B1C0E5F24896A1B20D10 /* RequestBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestBundle.swift; sourceTree = "<group>"; };
 		D40000000000000000000109 /* NotificationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationViews.swift; sourceTree = "<group>"; };
 		D4000000000000000000010A /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
 		D4000000000000000000010B /* AppPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreviews.swift; sourceTree = "<group>"; };
@@ -322,6 +324,7 @@
 				F1A000000000000000000101 /* OnlineMeeting.swift */,
 				F1A000000000000000000102 /* MeetingMinutesViews.swift */,
 				D40000000000000000000108 /* RequestViews.swift */,
+				A7D3B1C0E5F24896A1B20D10 /* RequestBundle.swift */,
 				D40000000000000000000109 /* NotificationViews.swift */,
 				D4000000000000000000010A /* ProfileViews.swift */,
 				D4000000000000000000010B /* AppPreviews.swift */,
@@ -587,6 +590,7 @@
 				F1A000000000000000000001 /* OnlineMeeting.swift in Sources */,
 				F1A000000000000000000003 /* MeetingMinutesViews.swift in Sources */,
 				D40000000000000000000008 /* RequestViews.swift in Sources */,
+				A7D3B1C0E5F24896A1B20D20 /* RequestBundle.swift in Sources */,
 				D40000000000000000000009 /* NotificationViews.swift in Sources */,
 				D4000000000000000000000A /* ProfileViews.swift in Sources */,
 				D4000000000000000000000B /* AppPreviews.swift in Sources */,
