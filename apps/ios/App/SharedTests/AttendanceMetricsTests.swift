@@ -108,6 +108,40 @@ final class AttendanceMetricsTests: XCTestCase {
         }
     }
 
+    func testBusinessTripWithMissingPunchesIsAFullDay() throws {
+        let data = try month([
+            day("2026-10-12", in: "07:16", extra: #""statuses":["missing_checkout"],"workdayCode":"CT","workdayFactor":1"#),
+            day("2026-10-13", extra: #""statuses":["absent"],"overrideCode":"CT","workdayCode":"CT","workdayFactor":1"#),
+            day("2026-10-14", in: "07:45", out: "16:40", extra: #""statuses":["late"],"workdayCode":"CT","workdayFactor":1"#),
+        ])
+        XCTAssertEqual(AttendanceMetrics.displayStatuses(data.days[0]), ["present"])
+        XCTAssertEqual(AttendanceMetrics.displayStatuses(data.days[1]), ["present"])
+        // Late and early trips keep their own status.
+        XCTAssertEqual(AttendanceMetrics.displayStatuses(data.days[2]), ["late"])
+        XCTAssertEqual(AttendanceMetrics.calendarDisplayNote(data.days[1], showWorkMetrics: false), "CT")
+        XCTAssertTrue(AttendanceMetrics.showsWorkNumbers(data.days[0]))
+        XCTAssertFalse(AttendanceMetrics.showsWorkNumbers(data.days[1]))
+        XCTAssertEqual(AttendanceMetrics.workMetrics(data.days[0], month: data).coefficient, 1)
+        XCTAssertEqual(AttendanceMetrics.missingPunchCount(data), 0)
+        XCTAssertEqual(AttendanceMetrics.absenceCount(data), 0)
+        XCTAssertEqual(AttendanceMetrics.violationCount(data), 1)
+        XCTAssertEqual(AttendanceMetrics.paidDayCount(data), 3)
+    }
+
+    func testBusinessTripAheadAndOtherCodesAreUnchanged() throws {
+        let data = try month([
+            day("2999-10-12", extra: #""statuses":["absent"],"workdayCode":"CT""#),
+            day("2026-10-13", in: "07:30", extra: #""statuses":["missing_checkout"],"workdayCode":"KCC""#),
+            // HR's code wins over the trip.
+            day("2026-10-14", extra: #""statuses":["absent"],"overrideCode":"V","workdayCode":"CT""#),
+        ])
+        XCTAssertEqual(AttendanceMetrics.displayStatuses(data.days[0]), ["upcoming"])
+        XCTAssertEqual(AttendanceMetrics.calendarNote(data.days[0]), "CT")
+        XCTAssertEqual(AttendanceMetrics.displayStatuses(data.days[1]), ["missing_checkout"])
+        XCTAssertEqual(AttendanceMetrics.missingPunchCount(data), 1)
+        XCTAssertEqual(AttendanceMetrics.absenceCount(data), 1)
+    }
+
     func testAbsenceDisplayUsesVForAllLegacyKccSources() throws {
         let data = try month([
             day("2026-10-05", extra: #""overrideCode":"KCC","workdayCode":"KCC","statuses":["absent"]"#),

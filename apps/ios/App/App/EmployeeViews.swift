@@ -94,7 +94,7 @@ struct PreloadedAttendanceDayCell: View {
         let statuses = AttendanceMetrics.displayStatuses(day)
         let isHoliday = statuses.contains("holiday")
         let note = AttendanceMetrics.calendarDisplayNote(day, showWorkMetrics: showWorkMetrics)
-        let hasCompletePunchPair = AttendanceMetrics.hasCompletePunchPair(day)
+        let hasCompletePunchPair = AttendanceMetrics.showsWorkNumbers(day)
         let hasForgottenPunch = statuses.contains { ["missing_checkin", "missing_checkout", "incomplete"].contains($0) }
         let dayNumber = Int(day.date.suffix(2)) ?? 0
         // Once per cell: detail, split shifts and the label all need it.
@@ -335,8 +335,9 @@ struct PreloadedAttendanceDayCell: View {
             "incomplete", "leave", "company_leave", "absent", "overtime"
         ]
         // Notes are distinguished by text accent, so every note keeps the
-        // neutral cell surface, including the KCC absence code.
-        guard note == nil else {
+        // neutral cell surface, including the KCC absence code. A business trip
+        // (CT) is the exception: coloured by its result once the day is over.
+        guard note == nil || (note == "CT" && statuses.contains("present")) else {
             return AnyView(AppTheme.muted.opacity(0.1))
         }
         // Days worked as overtime only, one colour each, as on the websites:
@@ -379,7 +380,10 @@ struct PreloadedAttendanceDayCell: View {
         case "KCC", "V": return Self.absentColor
         case "NTL": return Color(red: 194.0 / 255.0, green: 65.0 / 255.0, blue: 12.0 / 255.0)
         case "RO", "RO/2", "NP", "NP/2", "P/2": return Self.leaveColor
-        case "CT": return Color(red: 3.0 / 255.0, green: 105.0 / 255.0, blue: 161.0 / 255.0)
+        // Lighter on dark, so it stays readable on the coloured cell.
+        case "CT": return colorScheme == .dark
+            ? Color(red: 125.0 / 255.0, green: 211.0 / 255.0, blue: 252.0 / 255.0)
+            : Color(red: 3.0 / 255.0, green: 105.0 / 255.0, blue: 161.0 / 255.0)
         // CĐ (ca đêm): indigo, distinct from the sky-blue business trip CT.
         case "CĐ": return Color(red: 67.0 / 255.0, green: 56.0 / 255.0, blue: 202.0 / 255.0)
         // NN is vivid raspberry pink, distinct from purple overtime and green holiday.
