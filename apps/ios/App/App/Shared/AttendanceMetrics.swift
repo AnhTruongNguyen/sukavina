@@ -123,7 +123,25 @@ enum AttendanceMetrics {
         return "regular"
     }
 
+    /// Công tác: an approved business trip, or CT chosen by HR. HR's code wins.
+    static func isBusinessTrip(_ day: AttendanceDay) -> Bool {
+        if let manual = day.overrideCode, !manual.isEmpty { return manual == "CT" }
+        return day.workdayCode == "CT"
+    }
+
+    /// A business trip is a full workday even when a punch is missing: Đủ công
+    /// once the day is over, never "Quên chấm công" or "Vắng", as on the websites
+    /// (2027-01-02). Late and early days keep their own status.
     static func statuses(_ day: AttendanceDay) -> [String] {
+        let values = punchStatuses(day)
+        let incomplete: Set<String> = ["absent", "missing_checkin", "missing_checkout", "incomplete"]
+        guard isBusinessTrip(day), values.contains(where: { incomplete.contains($0) }) else { return values }
+        let today = vietnamCalendar.dateComponents([.year, .month, .day], from: Date())
+        let todayKey = String(format: "%04d-%02d-%02d", today.year ?? 0, today.month ?? 0, today.day ?? 0)
+        return day.date < todayKey || day.overrideCode == "CT" ? ["present"] : ["upcoming"]
+    }
+
+    private static func punchStatuses(_ day: AttendanceDay) -> [String] {
         let serverStatuses = day.statuses ?? day.status.map { [$0] } ?? []
         let exemptStatuses: Set<String> = [
             "holiday", "office_day_off", "leave", "company_leave", "weekend",
@@ -218,6 +236,14 @@ enum AttendanceMetrics {
         if values.contains("holiday") { return "NL" }
         if values.contains("office_day_off") { return "NVP" }
         return nil
+    }
+
+    /// The coefficient calendar shows a day's numbers: both punches, or a
+    /// finished business trip with one of them missing.
+    static func showsWorkNumbers(_ day: AttendanceDay) -> Bool {
+        hasCompletePunchPair(day)
+            || (isBusinessTrip(day) && (day.checkIn != nil || day.checkOut != nil)
+                && displayStatuses(day).contains("present"))
     }
 
     static func hasCompletePunchPair(_ day: AttendanceDay) -> Bool {
@@ -381,7 +407,8 @@ enum AttendanceMetrics {
     }
 
     static func missingPunchCount(_ month: AttendanceMonth) -> Int {
-        month.days.filter { $0.punchCount == 1 && !isUnfinishedToday($0) }.count
+        // A business trip is a full workday without the second punch.
+        month.days.filter { $0.punchCount == 1 && !isUnfinishedToday($0) && !isBusinessTrip($0) }.count
     }
 
     static func absenceCount(_ month: AttendanceMonth) -> Int {
